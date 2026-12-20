@@ -9,6 +9,8 @@ A 3D interactive map of oil and gas pipelines in the Persian Gulf and worldwide 
 - Oil lines are orange, gas lines cyan and condensate lines yellow. Disused lines are dashed, and the flow is animated.
 - Tap a line, field or site to see its details and source. Search by name or region.
 - Zoom in close and the map switches to real terrain and satellite imagery that stream in tiles: only the area in view loads, at the detail the view needs. Mountains and valleys come from a worldwide elevation model, and the pipelines, sites and names follow the relief.
+- The control panel has four tabs: energy (oil, gas and condensate, with km per substance), sections (power, water, sea, transport, cables), analysis (Basra exports, future lines, production, gas flaring) and view (dark or realistic map, places, auto tour). Press / to search.
+- Instruments: a locator map that shows where you are looking (tap it to fly there), a terrain cross-section along the centre of the screen, and an elevation profile in each pipeline's card. Both elevation charts are estimates from the elevation model.
 - The site is static, with no server or accounts. The pipeline data ships with the site as local files. Close-up terrain and imagery come from public tile servers (below), so they need a connection; offline, the bundled globe is shown instead.
 
 > **The data is incomplete.** It comes from community and research sources and may be missing or out of date. Do not use it for navigation, drilling or safety decisions.
