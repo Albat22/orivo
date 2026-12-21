@@ -52,6 +52,8 @@ export const EOX: Source = {
   credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
   url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`,
 };
+/** First level of the close-up imagery. Blue Marble looks better from afar: its deserts keep their colour. */
+export const NEAR = 8;
 export const DEM: Source = { id: 'dem', maxZ: 12, credit: 'AWS Terrain Tiles', url: (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png` };
 
 interface Want { z: number; x: number; y: number; pri: number }
@@ -81,10 +83,10 @@ export class Streamer {
       this.busy.delete(j.key);
       this.failed.set(j.key, performance.now() + 25000);
       // the preferred imagery is unreachable: fall back for good instead of retrying every tile
-      if (j.kind === 'color' && j.src === this.source && this.oks === 0 && ++this.errs >= 3 && j.src.next) { this.source = j.src.next; this.errs = 0; this.failed.clear(); this.onSource(); }
+      if (j.kind === 'color' && j.z >= NEAR && j.src === this.source && this.oks === 0 && ++this.errs >= 3 && j.src.next) { this.source = j.src.next; this.errs = 0; this.failed.clear(); this.onSource(); }
       return;
     }
-    if (j.kind === 'color') { if (j.src !== this.source) { this.busy.delete(j.key); m.bitmap.close(); return; } if (!this.oks++) this.onSource(); }
+    if (j.kind === 'color' && j.z >= NEAR) { if (j.src !== this.source) { this.busy.delete(j.key); m.bitmap.close(); return; } if (!this.oks++) this.onSource(); }
     // the key stays busy until the tile is on the graphics card, or it would be fetched again and again
     this.ready.push({ key: j.key, put: () => (j.kind === 'color' ? this.color.put(j.z, j.x, j.y, m.bitmap) : this.geo.put(j.z, j.x, j.y, m.geo, m.hs)) });
   }
@@ -96,7 +98,7 @@ export class Streamer {
   request(color: Want[], geo: Want[]) {
     if (!this.online) return;
     const now = performance.now();
-    const run = (kind: 'color' | 'geo', wants: Want[], cache: TileCache, src: Source, cap: number) => {
+    const run = (kind: 'color' | 'geo', wants: Want[], cache: TileCache, from: (z: number) => Source, cap: number) => {
       // two tiles can compete for one slot; the closer one wins
       const best = new Map<number, Want>();
       for (const w of wants) { const s = cache.slot(w.z, w.x, w.y), b = best.get(s); if (!b || w.pri < b.pri) best.set(s, w); }
@@ -105,14 +107,14 @@ export class Streamer {
       for (const j of this.jobs.values()) if (j.kind === kind) n++;
       for (const w of list) {
         if (n >= cap) break;
-        const key = `${src.id}/${w.z}/${w.x}/${w.y}`;
+        const src = from(w.z), key = `${src.id}/${w.z}/${w.x}/${w.y}`;
         if (this.busy.has(key) || (this.failed.get(key) ?? 0) > now) continue;
         const id = ++this.id;
         this.busy.add(key); this.jobs.set(id, { kind, z: w.z, x: w.x, y: w.y, key, src }); n++;
         this.workers[id % this.workers.length].postMessage({ id, kind, url: src.url(w.z, w.x, w.y), z: w.z, y: w.y });
       }
     };
-    run('geo', geo, this.geo, DEM, 6);
-    run('color', color, this.color, this.source, 10);
+    run('geo', geo, this.geo, () => DEM, 6);
+    run('color', color, this.color, (z) => (z < NEAR ? GIBS : this.source), 10);
   }
 }
