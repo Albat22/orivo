@@ -54,6 +54,14 @@ const parts = {
     const a = await js(() => [ORIVO.scene.cam.lon, ORIVO.scene.cam.lat, ...ORIVO.app.flight.at(ORIVO.app.flight.s)]); assert.ok(Math.hypot(a[0] - a[2], a[1] - a[3]) < 0.2, 'the camera stays over the line');
     assert.deepEqual(bad, []);
   },
+  async tiles() {
+    // imagery and terrain come from public servers: each tile is asked for once
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 440 } }), n = new Map();
+    ctx.on('request', (r) => { if (!r.url().startsWith(base)) n.set(r.url(), (n.get(r.url()) ?? 0) + 1); });
+    const { js, until } = await open('#v=47.82,30.5,38,0.75,0.4', { ctx });
+    await until(() => ORIVO.scene.terrain.stream.pending === 0); await js(() => new Promise((r) => setTimeout(r, 4000)));
+    const twice = [...n.values()].filter((v) => v > 1).length; assert.ok(n.size < 400 && twice <= 3, `${n.size} tiles, ${twice} asked for twice`); return `${n.size} tiles`;
+  },
   async phone() {
     const { p, bad, js, until } = await open(BASRA, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     assert.equal(await js(() => document.documentElement.scrollWidth), 390, 'nothing sticks out');

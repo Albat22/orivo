@@ -46,13 +46,12 @@ const GIBS: Source = {
   id: 'gibs', maxZ: 8, credit: 'NASA Blue Marble (GIBS)',
   url: (z, x, y) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.jpeg`,
 };
-/** The 2016 mosaic is CC BY 4.0 (later editions are non-commercial). It has been served under two layer names, so both are tried. */
-const s2 = (layer: string, next: Source): Source => ({
-  id: 'eox', maxZ: 14, next,
-  credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0',
-  url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/${layer}/default/g/${z}/${y}/${x}.jpg`,
-});
-export const EOX: Source = s2('s2cloudless-2016_3857', s2('s2cloudless_3857', GIBS));
+/** The 2016 mosaic: CC BY 4.0, unlike the editions from 2017 on. The service lists it without a year in its name. */
+export const EOX: Source = {
+  id: 'eox', maxZ: 14, next: GIBS,
+  credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
+  url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`,
+};
 export const DEM: Source = { id: 'dem', maxZ: 12, credit: 'AWS Terrain Tiles', url: (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png` };
 
 interface Want { z: number; x: number; y: number; pri: number }
@@ -61,7 +60,7 @@ export class Streamer {
   private workers: Worker[] = [];
   private jobs = new Map<number, { kind: 'color' | 'geo'; z: number; x: number; y: number; key: string; src: Source }>();
   private busy = new Set<string>(); private failed = new Map<string, number>();
-  private ready: (() => void)[] = [];
+  private ready: { key: string; put: () => void }[] = [];
   private id = 0; private errs = 0; private oks = 0;
   source: Source = EOX;
   onSource: () => void = () => {};
@@ -73,22 +72,28 @@ export class Streamer {
       this.workers.push(w);
     }
   }
-  get pending() { return this.jobs.size; }
+  get pending() { return this.jobs.size + this.ready.length; }
   private done(m: any) {
     const j = this.jobs.get(m.id);
     if (!j) return;
-    this.jobs.delete(m.id); this.busy.delete(j.key);
+    this.jobs.delete(m.id);
     if (m.error) {
+      this.busy.delete(j.key);
       this.failed.set(j.key, performance.now() + 25000);
       // the preferred imagery is unreachable: fall back for good instead of retrying every tile
       if (j.kind === 'color' && j.src === this.source && this.oks === 0 && ++this.errs >= 3 && j.src.next) { this.source = j.src.next; this.errs = 0; this.failed.clear(); this.onSource(); }
       return;
     }
-    if (j.kind === 'color') { if (j.src !== this.source) return; if (!this.oks++) this.onSource(); }
-    this.ready.push(() => (j.kind === 'color' ? this.color.put(j.z, j.x, j.y, m.bitmap) : this.geo.put(j.z, j.x, j.y, m.geo, m.hs)));
+    if (j.kind === 'color') { if (j.src !== this.source) { this.busy.delete(j.key); m.bitmap.close(); return; } if (!this.oks++) this.onSource(); }
+    // the key stays busy until the tile is on the graphics card, or it would be fetched again and again
+    this.ready.push({ key: j.key, put: () => (j.kind === 'color' ? this.color.put(j.z, j.x, j.y, m.bitmap) : this.geo.put(j.z, j.x, j.y, m.geo, m.hs)) });
+  }
+  /** uploads finished tiles, a few per frame */
+  drain() {
+    const t = performance.now();
+    for (let i = 0; this.ready.length && (i < 3 || performance.now() - t < 4); i++) { const r = this.ready.shift()!; r.put(); this.busy.delete(r.key); }
   }
   request(color: Want[], geo: Want[]) {
-    for (let i = 0; i < 4 && this.ready.length; i++) this.ready.shift()!();
     if (!this.online) return;
     const now = performance.now();
     const run = (kind: 'color' | 'geo', wants: Want[], cache: TileCache, src: Source, cap: number) => {

@@ -67,7 +67,7 @@ GitHub Pages serves the repository root, so **run `npm run build` and commit the
 
 ### Before commercial use
 
-- **Close-up imagery.** The 2016 mosaic is CC BY 4.0, unlike the later editions, which are non-commercial. EOX's free public tile *service* is a separate matter: ask EOX about commercial traffic, or host the tiles yourself and change the address in `app/src/globe/tiles.ts`. Without it the map falls back to NASA imagery, which is blurry close up.
+- **Close-up imagery.** EOX releases the 2016 mosaic under CC BY 4.0, unlike the later editions, which are non-commercial. Its free public tile *service* is a separate matter: ask EOX before sending it commercial traffic, or host the tiles yourself and change the address in `app/src/globe/tiles.ts`. Without it the map falls back to NASA imagery, which is blurry close up.
 - **Flaring data.** Check the World Bank's data terms.
 - **OpenStreetMap data.** A database derived from it must be offered under the ODbL.
 - **Keep the credit line** under the map and the sources panel.

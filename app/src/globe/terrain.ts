@@ -37,7 +37,7 @@ const FS = `
 ${COMMON}${ATMO}
 in vec2 vF; flat in vec3 vT; in vec3 vRel, vUp, vScat, vTrans; in vec2 vLL; out vec4 o;
 uniform sampler2DArray uCol, uGeo; uniform sampler2D uColSlots, uGeoSlots, uDemW, uDemG, uDayW, uDayG, uLitW, uLitG;
-uniform float uCS, uCL, uCMin, uCMax, uGS, uGL, uGeoMin, uGeoMax, uHasDay, uHasLit, uHaze, uBias, uHasG;
+uniform float uCS, uCL, uCMin, uCMax, uGS, uGL, uGeoMin, uGeoMax, uHasDay, uHasLit, uHaze, uBias, uHasG, uEox;
 vec3 lin(vec3 c){ return c * c * (.69 * c + .31); }
 vec4 clip(sampler2DArray tx, sampler2D sl, float S, float NL, float lo, float hi, float lod){
   vec4 acc = vec4(0.); float left = 1., first = ceil(lod), w = 1. - (first - lod);
@@ -52,6 +52,8 @@ vec4 clip(sampler2DArray tx, sampler2D sl, float S, float NL, float lo, float hi
   }
   return acc;
 }
+// the Sentinel-2 mosaic is far brighter than Blue Marble and its red clips in the desert: rebuild red from green, then match the curves
+vec3 eox(vec3 c){ c.r = mix(c.r, c.g * 1.2, smoothstep(.88, 1., c.r) * .75); return c * mix(vec3(.92, .92, .76), vec3(.67, .655, .71), c); }
 vec2 sdec(vec2 e){ e = (e * 255. - 128.) / 127.; return .15 * e / (1.001 - abs(e)); }
 void main(){
   vec2 g = max(abs(dFdx(vF)), abs(dFdy(vF))); float lod = vT.z - log2(max(max(g.x, g.y) * .75 + min(g.x, g.y) * .25, 1e-9) * 256.) + uBias;
@@ -60,7 +62,7 @@ void main(){
   vec3 day = mix(texture(uDayW, uw).rgb, texture(uDayG, ug).rgb, gu * uHasG); float base = 1.;
   vec2 s2 = mix(sdec(texture(uDemW, vec2((uw.x * 1440. + .5) / 1441., (uw.y * 720. + .5) / 721.)).rg), sdec(texture(uDemG, vec2((ug.x * 625. + .5) / 626., (ug.y * 400. + .5) / 401.)).rg), gu);
   if (vT.z >= 0.) {
-    vec4 c = clip(uCol, uColSlots, uCS, uCL, uCMin, uCMax, lod); day = c.rgb + day * (1. - c.a); base = 1. - c.a;
+    vec4 c = clip(uCol, uColSlots, uCS, uCL, uCMin, uCMax, lod); if (uEox > .5 && c.a > 0.) c.rgb = eox(c.rgb / c.a) * c.a; day = c.rgb + day * (1. - c.a); base = 1. - c.a;
     vec4 e = clip(uGeo, uGeoSlots, uGS, uGL, uGeoMin, uGeoMax, lod - .6); s2 = (e.a > 0. ? sdec(e.rg / e.a) * e.a : vec2(0.)) + s2 * (1. - e.a);
   }
   vec3 U = normalize(vUp), E = normalize(vec3(-U.y, U.x, 1e-6)), Nn = cross(U, E);
@@ -207,7 +209,7 @@ export class Terrain {
 
   update(cam: Camera, dt: number, now: number, dpr: number) {
     this.exag = 1.35 + 7.5 * smooth(Math.log(25), Math.log(9000), Math.log(cam.range));
-    this.color.update(dt); this.geo.update(dt);
+    this.stream.drain(); this.color.update(dt); this.geo.update(dt);
     this.glow += (this.glowGoal - this.glow) * (1 - Math.exp(-dt * 3));
     this.lit = Math.min(1, this.lit + (this.img['night-world'] ? dt : 0));
     this.gulf = Math.min(1, this.gulf + (this.img['day-gulf'] && this.img['night-gulf'] ? dt * 1.5 : 0));
@@ -252,7 +254,7 @@ export class Terrain {
       this.data.set([0, s, -1, 0.02, c[0] - e[0], c[1] - e[1], c[2] - e[2], lat * D2R, lon * D2R, 0], n++ * 10);
     }
     this.drawn = n;
-    if (ask || this.stream.pending) this.stream.request(wc, wg);
+    if (ask) this.stream.request(wc, wg);
   }
 
   draw(cam: Camera, scene: (p: Program) => void, dpr: number) {
@@ -262,7 +264,7 @@ export class Terrain {
     scene(p); this.bindHeights(p);
     p.tex('uCol', this.color.tex, gl.TEXTURE_2D_ARRAY).tex('uColSlots', this.color.slots)
       .tex('uDayW', img['day-world'] ?? this.black).tex('uDayG', img['day-gulf'] ?? this.black).tex('uLitW', img['night-world'] ?? this.black).tex('uLitG', img['night-gulf'] ?? this.black)
-      .f('uCS', this.color.S).f('uCL', this.color.L).f('uCMin', this.color.minZ).f('uCMax', this.color.maxZ).f('uHasLit', Math.sqrt(this.lit * this.glow)).f('uHasG', this.gulf).f('uHaze', haze).f('uBias', dpr > 1.5 ? -0.5 : 0);
+      .f('uCS', this.color.S).f('uCL', this.color.L).f('uCMin', this.color.minZ).f('uCMax', this.color.maxZ).f('uHasLit', Math.sqrt(this.lit * this.glow)).f('uHasG', this.gulf).f('uHaze', haze).f('uEox', this.stream.source.id === 'eox' ? 1 : 0).f('uBias', dpr > 1.5 ? -0.5 : 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.drawn * 10);
     gl.bindVertexArray(this.mesh);
