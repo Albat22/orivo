@@ -1,0 +1,225 @@
+import { bearing, clamp, distKm, wrapLon } from './core/geo';
+import { Atlas, walk, type Sel } from './atlas';
+import type { Scene } from './scene';
+import type { Store } from './store';
+import { visible, type Look } from './style';
+import type { View } from './globe/camera';
+
+export type LensId = 'net' | 'flares' | 'exports' | 'time' | 'prod' | 'next';
+export const LENSES: { id: LensId; ar: string }[] = [
+  { id: 'net', ar: 'الشبكة' }, { id: 'flares', ar: 'المشاعل' }, { id: 'exports', ar: 'الصادرات' }, { id: 'prod', ar: 'الإنتاج' }, { id: 'time', ar: 'الزمن' }, { id: 'next', ar: 'القادم' },
+];
+export const HOME: View = { lon: 46.6, lat: 31.6, range: 2350, tilt: 0.62, heading: 0 };
+export interface Saved { t: string; h: string }
+
+/** Application state and the actions that change it. The UI modules listen through `on`. */
+export class App {
+  lens: LensId = 'net'; sel: Sel | null = null; panel: string | null = null; country: string | null = null;
+  secs = new Set<string>(); fac = true; wells = false; flareYear = 10; year = 2026; playing = false; flight: Flight | null = null;
+  look: Look = { subs: [true, true, true], life: [true, true, true, false, false], colorBy: 'sub', country: null, only: null, dim: 1, year: null, future: false, hot: -1 };
+  private subs: ((what: string) => void)[] = []; private userHour: number | null = null; private restyleAt = 0;
+  phone = () => innerWidth <= 920 || innerHeight <= 560;
+
+  constructor(public scene: Scene, public store: Store, public atlas: Atlas) {
+    const cam = scene.cam;
+    atlas.onPick = (s) => this.select(s);
+    cam.onTap = (x, y, kind) => { const s = atlas.at(x, y, kind !== 'mouse'); s ? this.select(s, true) : this.close(); };
+    scene.onFrame.push((dt) => { atlas.tick(); this.step(dt); });
+  }
+  on(f: (what: string) => void) { this.subs.push(f); }
+  emit(what: string) { for (const f of this.subs) f(what); }
+
+  apply() {
+    const l = this.lens, k = this.look;
+    k.country = this.country; k.future = l === 'next'; k.year = l === 'time' ? this.year : null;
+    k.dim = { net: 1, flares: 0.2, exports: 0.34, time: 1, prod: 0.22, next: 1 }[l];
+    k.hot = this.sel?.t === 'pipe' ? this.sel.i : -1;
+    if (k.hot >= 0 && k.dim < 1) k.dim *= 1;
+    this.atlas.apply(k);
+  }
+  async setLens(l: LensId, move = true) {
+    const was = this.lens;
+    this.stopTour(); this.stopFlight(); this.playing = false;
+    this.lens = l; this.sel = null; this.panel = null;
+    if (l !== 'time') this.year = 2026;
+    this.apply();
+    const a = this.atlas, cam = this.scene.cam, small = this.phone() ? 1.35 : 1;
+    a.setFac(this.fac && l !== 'flares' && l !== 'prod' && l !== 'exports');
+    this.scene.terrain.glowGoal = l === 'flares' ? 0.16 : 1;
+    a.setArcs(l === 'exports'); a.setFlames(l === 'flares', this.flareYear); a.setColumns(l === 'prod', this.look.subs); this.notes();
+    // flares are a night subject; the light comes back when the lens is left
+    if (l === 'flares' && was !== 'flares') { this.userHour = this.scene.hourGoal; if (this.scene.hourGoal > 5 && this.scene.hourGoal < 19.5) this.scene.setHour(21.2); }
+    else if (was === 'flares' && l !== 'flares' && this.userHour !== null) { this.scene.setHour(this.userHour); this.userHour = null; }
+    this.emit('lens');
+    if (!move) return;
+    if (l === 'exports') cam.flyTo({ lon: 74, lat: 22, range: 11500 * small, tilt: 0.32, heading: 0 });
+    else if (was === 'exports') this.country ? this.focus(this.country) : cam.flyTo({ ...HOME, range: HOME.range * small });
+    else if (l === 'prod') cam.flyTo({ tilt: 0.95, range: clamp(cam.range, 1500, 3600) });
+    else if (cam.tilt > 0.9 && was === 'prod') cam.flyTo({ tilt: HOME.tilt });
+  }
+  notes() {
+    const l = this.lens, n: any[] = [], st = this.store;
+    if (l === 'exports') {
+      const e = st.content.exports;
+      n.push({ t: e.origin.ar, lon: e.origin.lon, lat: e.origin.lat, style: 'value', pri: -9, max: 30000 });
+      e.dest.forEach((d, i) => n.push({ t: d.ar, sub: `${Math.round(d.bpd / 1000)} ألف ب/ي`, lon: d.lon, lat: d.lat, style: 'value', pri: -8, max: 30000, hit: () => this.select({ t: 'dest', i }) }));
+    }
+    this.atlas.notes = n;
+    if (l === 'prod') st.prod().then((p) => {
+      if (this.lens !== 'prod') return;
+      const S = this.look.subs, v = (f: any) => (S[0] ? f[2] : 0) + (S[1] ? f[3] : 0);
+      const top = p.f.map((f, i) => ({ f, i })).filter((x) => v(x.f) > 90000).sort((a, b) => v(b.f) - v(a.f)).slice(0, 260);
+      this.atlas.notes = top.map(({ f, i }, k) => ({ t: f[4][0][1] || f[4][0][0], lon: f[0], lat: f[1], style: 'site', pri: -5 + k * 0.05, max: k < 10 ? 9000 : k < 50 ? 4200 : 2200, hit: () => this.select({ t: 'prod', i }) }) as any);
+    });
+  }
+
+  select(s: Sel | null, fromMap = false) {
+    this.stopTour();
+    if (this.flight && !(s?.t === 'pipe' && s.i === this.flight.pipe)) this.stopFlight();
+    this.sel = s; this.panel = null;
+    if (s?.t === 'country') { this.setCountry(s.id, !fromMap); }
+    this.atlas.showShape(null);
+    this.apply(); this.emit('sel');
+    if (s && !fromMap) this.goto(s);
+  }
+  open(p: string | null) { this.stopTour(); this.stopFlight(); this.sel = null; this.panel = p; this.apply(); this.emit('sel'); }
+  close() {
+    if (!this.sel && !this.panel) return;
+    this.stopFlight(); this.sel = null; this.panel = null; this.look.only = null; this.atlas.showShape(null); this.apply(); this.emit('sel');
+  }
+  setCountry(a3: string | null, move = true) {
+    this.country = a3; this.apply(); this.atlas.showCountry(a3); this.emit('lens');
+    if (a3 && move) this.focus(a3);
+  }
+  async focus(a3: string) { await this.atlas.loadRings(); const b = this.atlas.countryBox(a3); if (b) this.fit(b, a3 === 'IRQ' ? 0.45 : 0.3); }
+  /** frames a lon/lat box in the free part of the screen */
+  fit(b: [number, number, number, number], tilt = 0.35, max = 9000) {
+    const cam = this.scene.cam, lon = (b[0] + b[2]) / 2, lat = (b[1] + b[3]) / 2, w = distKm(b[0], lat, b[2], lat), hh = distKm(lon, b[1], lon, b[3]);
+    const free = this.phone() ? [1, 0.45] : [(innerWidth - 420) / innerWidth, 0.78], half = 1 / cam.fy;
+    const r = Math.max(hh / 2 / (half * free[1]), w / 2 / (half * cam.aspect * free[0])) * 1.18;
+    return cam.flyTo({ lon, lat, range: clamp(r, 14, max), tilt: this.tiltFor(r, tilt), heading: 0 });
+  }
+  private tiltFor(r: number, t: number) { return r > 5000 ? 0.1 : r < 200 ? Math.max(t, 0.75) : t; }
+  goto(s: Sel) {
+    const st = this.store, cam = this.scene.cam, at = (lon: number, lat: number, range: number, tilt = 0.85) => cam.flyTo({ lon, lat, range, tilt });
+    if (s.t === 'pipe') this.fit(st.pipes.bb[s.i], 0.5);
+    else if (s.t === 'fac' && st.fac) { const a = st.fac.a[s.i]; at(st.fac.xy[s.i * 2], st.fac.xy[s.i * 2 + 1], clamp(Math.sqrt(a) * 9, 14, 160)); }
+    else if (s.t === 'flare' && st.flares) at(st.flares.xy[s.i * 2], st.flares.xy[s.i * 2 + 1], Math.min(cam.range, 170));
+    else if (s.t === 'prod') st.prod().then((p) => at(p.f[s.i][0], p.f[s.i][1], Math.min(cam.range, 1600), 0.95));
+    else if (s.t === 'dest') { const e = st.content.exports, d = e.dest[s.i], m = distKm(e.origin.lon, e.origin.lat, d.lon, d.lat); cam.flyTo({ lon: wrapLon(e.origin.lon + wrapLon(d.lon - e.origin.lon) / 2), lat: (d.lat + e.origin.lat) / 2 * 0.8, range: clamp(m * 2, 3500, 15000), tilt: 0.3, heading: 0 }); }
+    else if (s.t === 'iraq') {
+      const it = st.content.iraq.items.find((x) => x.id === s.id)!;
+      if (it.p?.length) this.fitAll(it.p); else if (it.f?.length) st.loadFac().then((F) => at(F.xy[it.f![0] * 2], F.xy[it.f![0] * 2 + 1], 90));
+    } else if (s.t === 'company') { const c = st.content.comp.list.find((x) => x.id === s.id)!; if (c.p?.length) this.fitAll(c.p); else if (c.hq) at(c.hq[0], c.hq[1], 400, 0.4); }
+  }
+  fitAll(ids: number[]) {
+    const b: [number, number, number, number] = [180, 90, -180, -90];
+    for (const i of ids) { const q = this.store.pipes.bb[i]; b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[2]); b[3] = Math.max(b[3], q[3]); }
+    return this.fit(b, 0.45);
+  }
+  home() { this.close(); if (this.country) this.setCountry(null); this.scene.cam.flyTo({ ...HOME, range: HOME.range * (this.phone() ? 1.35 : 1) }); }
+  setHour(h: number) { this.userHour = null; this.scene.setHour(h); }
+  setFlareYear(i: number) { this.flareYear = i; this.atlas.setFlames(true, i); this.emit('lens'); }
+  toggleSub(i: number) { const s = this.look.subs; s[i] = !s[i]; if (!s.some(Boolean)) s.fill(true); this.apply(); if (this.lens === 'prod') { this.atlas.setColumns(true, s); this.notes(); } this.emit('lens'); }
+  toggleLife(i: number) { this.look.life[i] = !this.look.life[i]; this.apply(); this.emit('lens'); }
+  setYear(y: number) { this.year = y; const now = performance.now(); if (now - this.restyleAt > 60 || !this.playing) { this.restyleAt = now; this.apply(); } this.emit('year'); }
+  toggleSec(k: string) { const on = !this.secs.has(k); on ? this.secs.add(k) : this.secs.delete(k); this.atlas.setSection(k, on).catch(() => { this.secs.delete(k); this.emit('panel'); this.emit('fail'); }); this.emit('panel'); }
+  setFac(on: boolean) { this.fac = on; this.atlas.setFac(on); this.emit('panel'); }
+  setWells(on: boolean) { this.wells = on; this.atlas.setWells(on); this.emit('panel'); }
+
+  /** km by substance and by status for what is switched on right now */
+  totals() {
+    const p = this.store.pipes, k = this.look, sub = [0, 0, 0], life = [0, 0, 0, 0, 0], cc = this.country, seen = new Set<number>(); let n = 0;
+    const ci = cc ? p.cc.indexOf(cc) : -1, sea = p.cc.indexOf('SEA'), open: Look = { ...k, subs: [true, true, true], life: k.life };
+    for (let i = 0; i < p.km.length; i++) {
+      if (cc && !p.c[i].includes(ci)) continue;
+      const km = cc ? this.store.kmIn(i, cc) : p.km[i];
+      if (k.subs[+p.s[i]]) life[+p.l[i]] += km;
+      if (visible(this.store, i, open)) { sub[+p.s[i]] += km; if (k.subs[+p.s[i]]) { n++; for (const c of p.c[i]) if (c !== sea) seen.add(c); } }
+    }
+    return { sub, life, n, countries: seen.size, km: sub.reduce((a, v, i) => a + (k.subs[i] ? v : 0), 0) };
+  }
+
+  // ---- things that move by themselves
+  private step(dt: number) {
+    if (this.playing) {
+      this.yearF += dt * 7;
+      if (this.yearF >= 2026) { this.playing = false; this.setYear(2026); this.emit('lens'); } else if (Math.floor(this.yearF) !== this.year) this.setYear(Math.floor(this.yearF));
+    }
+    this.flight?.step(dt);
+  }
+  private yearF = 2026;
+  play() { this.playing = !this.playing; if (this.playing) { this.yearF = this.year >= 2025 ? 1935 : this.year; this.setYear(Math.floor(this.yearF)); } this.emit('lens'); }
+
+  fly(pipe: number) { if (this.flight) { this.flight.toggle(); return; } this.flight = new Flight(this, pipe); if (!this.flight.path.km) { this.flight = null; return; } this.flight.begin(); this.emit('flight'); }
+  stopFlight() { if (!this.flight) return; this.flight = null; this.scene.cam.follow = null; this.emit('flight'); }
+  tour: { i: number; timer: number } | null = null;
+  stopTour() { if (this.tour) { clearTimeout(this.tour.timer); this.tour = null; this.emit('tour'); } }
+
+  // ---- the address keeps the view, so any link opens what its sender saw
+  hash() {
+    const c = this.scene.cam.view, q: string[] = [`v=${c.lon.toFixed(3)},${c.lat.toFixed(3)},${c.range.toFixed(c.range < 50 ? 1 : 0)},${c.tilt.toFixed(2)},${c.heading.toFixed(2)}`];
+    if (this.lens !== 'net') q.push('l=' + this.lens);
+    if (this.country) q.push('c=' + this.country);
+    if (Math.abs(this.scene.hourGoal - 16.6) > 0.05) q.push('h=' + this.scene.hourGoal.toFixed(1));
+    if (this.secs.size) q.push('x=' + [...this.secs].join(','));
+    const s = this.sel;
+    if (s && s.t !== 'sec' && s.t !== 'country') { const g = s.t === 'pipe' ? this.store.pipes.g[s.i]?.[0] : undefined; q.push(`s=${s.t}.${g !== undefined ? this.store.pipes.pid[g] : 'id' in s ? s.id : s.i}`); }
+    if (this.panel) q.push('p=' + this.panel);
+    return '#' + q.join('&');
+  }
+  async restore(hash: string): Promise<boolean> {
+    const q = new URLSearchParams(hash.replace(/^#/, '')), v = q.get('v')?.split(',').map(Number);
+    if (!v || v.length < 5 || v.some((n) => !Number.isFinite(n))) return false;
+    const view = { lon: v[0], lat: v[1], range: v[2], tilt: v[3], heading: v[4] };
+    this.scene.cam.set(view);
+    const l = q.get('l') as LensId; if (LENSES.some((x) => x.id === l)) await this.setLens(l, false);
+    const c = q.get('c'); if (c && this.store.country.has(c)) this.setCountry(c, false);
+    const h = Number(q.get('h') ?? NaN); if (h >= 0 && h <= 24) this.scene.setHour(h, true);
+    for (const x of q.get('x')?.split(',') ?? []) if (x) this.toggleSec(x);
+    const s = q.get('s');
+    if (s) {
+      const [t, id] = [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)], P = this.store.pipes;
+      if (t === 'fac') await this.store.loadFac(); if (t === 'flare') await this.store.loadFlares();
+      let i = Number(id);
+      if (t === 'pipe' && /^P/.test(id)) { const g = P.pid.indexOf(id); i = Number(Object.keys(P.g).find((k) => P.g[k].includes(g)) ?? NaN); }
+      const ok = t === 'company' ? this.store.content.comp.list.some((x) => x.id === id) : t === 'iraq' ? this.store.content.iraq.items.some((x) => x.id === id) : Number.isInteger(i) && i >= 0 && i < ({ pipe: P.km.length, fac: this.store.fac?.k.length ?? 0, flare: this.store.flares?.n ?? 0, dest: 7, prod: 4000 }[t] ?? 0);
+      if (ok) this.select((t === 'company' || t === 'iraq' ? { t, id } : { t, i }) as Sel, true);
+    } else if (q.get('p')) this.open(q.get('p'));
+    return true;
+  }
+}
+
+/** Follows a pipeline from end to end, low over the ground. */
+export class Flight {
+  path: ReturnType<typeof walk>; s = 0; paused = false; private speed: number; private head = 0; private look: number; private ready = false; private range: number;
+  constructor(private app: App, public pipe: number) {
+    this.path = walk(app.store.paths(pipe));
+    this.speed = this.path.km / clamp(this.path.km / 14, 16, 75);
+    this.look = clamp(this.path.km * 0.05, 1.5, 45); this.range = clamp(this.path.km * 0.11, 9, 95);
+  }
+  at(s: number): [number, number] {
+    const { p, at } = this.path; s = clamp(s, 0, this.path.km);
+    let a = 0, b = at.length - 1; while (b - a > 1) { const m = (a + b) >> 1; at[m] <= s ? (a = m) : (b = m); }
+    const t = (s - at[a]) / (at[b] - at[a] || 1); return [p[a][0] + (p[b][0] - p[a][0]) * t, p[a][1] + (p[b][1] - p[a][1]) * t];
+  }
+  private dir(s: number) { const a = this.at(s - this.look * 0.3), b = this.at(s + this.look); return (bearing(...a, ...b) * Math.PI) / 180; }
+  async begin() {
+    const cam = this.app.scene.cam, [lon, lat] = this.at(this.s); this.head = this.dir(this.s);
+    const ok = await cam.flyTo({ lon, lat, range: this.range, tilt: 1.12, heading: this.head });
+    if (!ok || this.app.flight !== this) { if (this.app.flight === this) this.pause(); return; }
+    this.ready = true; cam.follow = (dt) => this.move(dt);
+  }
+  pause() { this.paused = true; this.app.emit('flight'); }
+  toggle() { if (this.s >= this.path.km) this.s = 0; this.paused = !this.paused; if (!this.paused) { this.ready = false; this.begin(); } else { this.app.scene.cam.follow = null; } this.app.emit('flight'); }
+  seek(f: number) { this.s = f * this.path.km; if (!this.ready || this.paused) { const [lon, lat] = this.at(this.s); this.app.scene.cam.set({ lon, lat, range: this.range, tilt: 1.12, heading: this.dir(this.s) }); } this.app.emit('fly'); }
+  private move(dt: number) {
+    const cam = this.app.scene.cam; this.s += this.speed * dt;
+    const g = this.dir(this.s), d = Math.atan2(Math.sin(g - this.head), Math.cos(g - this.head)); this.head += d * (1 - Math.exp(-dt * 1.3));
+    [cam.lon, cam.lat] = this.at(this.s); cam.heading = this.head;
+    cam.range += (this.range - cam.range) * (1 - Math.exp(-dt * 2)); cam.tilt += (1.12 - cam.tilt) * (1 - Math.exp(-dt * 2));
+    this.app.emit('fly');
+    if (this.s >= this.path.km) { cam.follow = null; this.ready = false; this.pause(); }
+  }
+  step(_dt: number) { if (this.ready && !this.paused && !this.app.scene.cam.follow) { this.ready = false; this.pause(); } }
+}

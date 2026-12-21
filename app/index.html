@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>أوريفو — أطلس النفط والغاز</title>
+<meta name="description" content="أطلس ثلاثي الأبعاد لخطوط النفط والغاز في العراق والخليج والعالم: المسارات، الحقول، المشاعل، والصادرات، وكل معلومة مع مصدرها.">
+<meta name="theme-color" content="#0a1a1e">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="أوريفو — أطلس النفط والغاز">
+<meta property="og:description" content="خطوط النفط والغاز على تضاريس حقيقية وتحت شمس حقيقية.">
+<meta property="og:image" content="https://albat22.github.io/orivo/icons/share.jpg">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="./src/styles.css">
+</head>
+<body class="booting">
+<div id="map"><canvas tabindex="0" aria-label="كرة أرضية تفاعلية. الأسهم للتحريك، زائد وناقص للتقريب، Shift مع الأسهم للتدوير والإمالة."></canvas><div id="pins"></div></div>
+<div id="scrim" aria-hidden="true"></div>
+<header id="top"></header>
+<main id="lens" aria-live="polite"></main>
+<div id="tools"></div>
+<div id="credit"></div>
+<footer id="dock"></footer>
+<aside id="sheet" aria-label="التفاصيل" hidden></aside>
+<div id="tip" hidden></div>
+<div id="toast" role="status"></div>
+<div id="intro"><div class="mark"><b>أوريفو</b><span>أطلس النفط والغاز</span></div><i id="bar"></i><p id="note"></p></div>
+<noscript>هذه الخريطة تحتاج إلى JavaScript.</noscript>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

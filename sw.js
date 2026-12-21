@@ -1,15 +1,20 @@
-// Offline copy of the map once installed: every same-origin file is answered from the cache at once and refreshed
-// in the background (stale-while-revalidate), so the app opens offline and picks up updates on the next start.
-const CACHE = 'orivo-v5';
-const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+// Written by tools/publish.mjs. The app shell is stored on install; data files are stored the first time they are used.
+const CACHE = 'orivo-c7fcfe7e77';
+const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', ...["assets/index-CHoVNizo.js","assets/index-CKQjuXXc.css","assets/poster-BG5n_rRh.js","assets/readex-pro-arabic-wght-normal-DiwT_uOQ.woff2","assets/readex-pro-latin-wght-normal--ekFhJJC.woff2","assets/reem-kufi-arabic-wght-normal-DEc70LOo.woff2","assets/reem-kufi-latin-wght-normal-D4haMHFz.woff2","assets/tile.worker-CfrqHFY8.js"]];
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('orivo-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
-  const r = e.request;
-  if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(async (c) => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    if (r.mode === 'navigate') {          // the page itself: network first, so a new release shows at once
+      try { const n = await fetch(r); if (n.ok) c.put('./', n.clone()); return n; } catch { return (await c.match('./')) ?? Response.error(); }
+    }
     const hit = await c.match(r, { ignoreSearch: true });
-    const net = fetch(r).then((res) => { if (res.ok) c.put(r, res.clone()); return res; }).catch(() => hit);
-    return hit || net;
-  }));
+    if (hit) return hit;                   // files never change within one cache version
+    const n = await fetch(r);
+    if (n.ok) c.put(r, n.clone());
+    return n;
+  })());
 });
