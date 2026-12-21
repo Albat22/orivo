@@ -190,6 +190,8 @@ dd small,.small{display:block;color:var(--mut);font-size:12px;line-height:1.65}
 #intro.gone{opacity:0;pointer-events:none}
 
 @media (max-width:1320px){.sheeted #top nav{display:none}.sheeted .menu{display:grid!important;background:#0a1a1ee6;border:1px solid var(--line)}}
+@media (max-width:1500px) and (min-width:921px){.sheeted .lenses button svg{display:none}.sheeted .lenses button{padding:9px 10px}.sheeted .sun{width:196px}}
+@media (max-width:1170px){.sheeted #tools{visibility:hidden}}
 @media (max-width:1180px){.lenses button svg{display:none}.lenses button{padding:9px 11px}.sun{width:220px}}
 @media (max-width:920px){#top nav{display:none}.only-phone{display:grid!important}}
 @media (max-width:920px),(max-height:560px){
