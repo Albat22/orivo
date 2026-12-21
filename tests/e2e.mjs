@@ -62,6 +62,25 @@ const parts = {
     await until(() => ORIVO.scene.terrain.stream.pending === 0); await js(() => new Promise((r) => setTimeout(r, 4000)));
     const twice = [...n.values()].filter((v) => v > 1).length; assert.ok(n.size < 400 && twice <= 3, `${n.size} tiles, ${twice} asked for twice`); return `${n.size} tiles`;
   },
+  async crew() {
+    // the companies behind the pipelines of Iraq: the section, a company, a line, and the way back
+    const { p, ctx, bad, js, until } = await open(BASRA, { viewport: { width: 1360, height: 580 } }), h2 = () => p.textContent('#sheet h2'), lit = () => js(() => ORIVO.app.look.only?.size ?? 0);
+    await p.click('#top nav button:has-text("شركات الأنابيب")'); await until(() => document.querySelectorAll('.tabs button').length === 4 && ORIVO.app.look.only);
+    const size = {}; for (const t of ['build', 'care', 'check', 'make']) { await p.click(`.tabs button:nth-child(${['make', 'build', 'care', 'check'].indexOf(t) + 1})`); await until((k) => ORIVO.app.panel === 'work:' + k && document.querySelector('.tabs [aria-selected=true] em'), t); size[t] = await lit(); assert.ok(await js(() => ORIVO.atlas.notes.length), t); }
+    assert.ok(size.care > size.build && size.build > size.make && size.make > size.check && size.check > 0, JSON.stringify(size));
+    assert.ok(await js(() => /خور الزبير/.test(ORIVO.atlas.notes.map((n) => n.t).join())), 'the mill of Khor al-Zubair is named on the map');
+    // one company: only its own lines stay lit; one of its lines: the card tells who made it, and the rest stays lit
+    const firm = await p.textContent('.firms button span >> nth=0'); await p.click('.firms button >> nth=0'); await until((n) => n.startsWith(document.querySelector('#sheet h2')?.textContent), firm);
+    const own = await lit(); assert.ok(own > 0 && own < size.make, `${own} lines of one company`);
+    await p.click('#body .list button >> nth=0'); await until(() => document.querySelector('.crew dl')); assert.ok(firm.startsWith(await p.textContent('.crew .who button >> nth=0'))); assert.equal(await lit(), own);
+    await p.click('.crew h3 button'); await until(() => ORIVO.app.panel === 'work:build' && ORIVO.app.look.only); assert.equal(await lit(), size.build);
+    await p.keyboard.press('Escape'); await until(() => document.querySelector('#sheet').hidden); assert.deepEqual([await lit(), await js(() => ORIVO.atlas.notes.length)], [0, 0], 'closing gives the whole network back');
+    // search finds the section and a company that is only in this file; a link opens both again
+    await p.fill('.find input', 'صيانة انابيب'); await p.keyboard.press('Enter'); await until(() => ORIVO.app.panel === 'work:care' && ORIVO.app.look.only);
+    const tab = await open(await js(() => ORIVO.app.hash()), { ctx }); await tab.until(() => ORIVO.app.look.only && document.querySelector('.tabs button:nth-child(3)[aria-selected=true]'));
+    await js(() => { ORIVO.app.select({ t: 'company', id: 'jindal-saw' }); }); await until(() => /جندال/.test(document.querySelector('#sheet h2')?.textContent)); const t = await h2(), two = await open(await js(() => ORIVO.app.hash()), { ctx }); await two.until((n) => document.querySelector('#sheet:not([hidden]) h2')?.textContent === n, t);
+    assert.deepEqual([...bad, ...tab.bad, ...two.bad], []); return JSON.stringify(size);
+  },
   async leave() {
     // production, once left, stays left: every way in which it used to come back by itself
     const START = '#v=47.600,30.600,900,0.60,0.00', slow = await browser.newContext({ viewport: { width: 1000, height: 640 }, serviceWorkers: 'block' });
@@ -128,6 +147,7 @@ const parts = {
     const { p, ctx, bad, until } = await open(BASRA, { reducedMotion: 'reduce' });
     await until(() => ORIVO.ready); await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await until(() => window.ORIVO?.ready);   // the second visit goes through the worker and stores the data
     await ctx.setOffline(true); await p.reload(); await until(() => window.ORIVO && !document.body.classList.contains('booting'));
+    await p.evaluate(() => ORIVO.app.open('work')); await until(() => document.querySelectorAll('.tabs button').length === 4);
     assert.deepEqual(bad, []);
   },
 };

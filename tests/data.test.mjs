@@ -52,6 +52,23 @@ test('content links to lines that exist and names its sources', () => {
   for (const it of C.iraq.items) for (const [k, , s] of it.rows) for (const x of s) assert.ok(C.iraq.src[x], `${it.id} / ${k}: ${x}`);
   for (const e of C.iraq.events) for (const x of e[2]) assert.ok(C.iraq.src[x], x);
 });
+test('the companies behind the lines of Iraq', async () => {
+  const W = await loadJson('work'), base = new Map(C.comp.list.map((c) => [c.id, c])), firms = new Set([...base.keys(), ...W.co.map((c) => c.id)]), did = new Map(W.co.map((c) => [c.id, c.did])), TAB = { make: 'make', build: 'build', run: 'care', care: 'care', check: 'check' };
+  const cited = (keys, at, some = true) => { assert.ok(!some || keys.length, `${at}: no source`); for (const k of keys) assert.ok(k === 'gem' || k === 'osm' || /^https?:/.test(W.src[k]?.[1]), `${at}: ${k}`); };
+  // every line that touches Iraq is there, even when nothing is known about it, and the line across Saudi Arabia is shut
+  const irq = P.cc.indexOf('IRQ'); P.c.forEach((c, i) => { if (c.includes(irq)) assert.ok(W.rows[W.at[i]], `line ${i}`); });
+  for (const i in P.n) if (/العراقي السعودي|IPSA/.test(P.n[i])) assert.equal(P.l[i], '3', `line ${i}`);
+  W.rows.forEach((r, k) => {
+    for (const f in TAB) for (const [who, , src] of Array.isArray(r[f]) ? r[f] : []) {
+      cited(src, `row ${k} ${f}`); if (/^[ -~]+$/.test(who)) assert.ok(firms.has(who) && did.get(who)?.[TAB[f]], `row ${k} ${f}: ${who}`);
+    }
+    if (r.care === 'run') assert.ok(r.run?.length, `row ${k}: who maintains it?`);
+    for (const [d, , src] of r.log ?? []) { assert.match(d, /^\d{4}(-\d\d){0,2}$/); cited(src, `row ${k} log`); }
+    if (r.note) cited(r.note[1], `row ${k} note`, false); if (r.how) { assert.ok(W.guide.make.some((g) => g[0] === r.how[0])); cited(r.how[1], `row ${k} how`); }
+  });
+  for (const c of W.co) { cited(c.s ?? [], c.id); assert.ok(Object.keys(c.did).every((t) => ['make', 'build', 'care', 'check'].includes(t)), c.id); const f = { ...base.get(c.id), ...c }; assert.ok(f.ar && f.en && f.c && (C.comp.types[f.ty] ?? W.types[f.ty]), c.id); assert.ok(G.countries.some((g) => g.a3 === f.c), `${c.id}: ${f.c}`); }
+  for (const n of W.news) cited(n[3], n[2]); for (const t in W.guideSrc) cited(W.guideSrc[t], t);
+});
 test('exports add up', () => {
   const s = C.exports.dest.reduce((a, d) => a + d.bpd, 0); assert.ok(s <= C.exports.total.bpd * 1.02, `${s} of ${C.exports.total.bpd}`);
 });

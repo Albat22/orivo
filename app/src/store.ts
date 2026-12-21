@@ -1,5 +1,6 @@
 import { coords, loadJson, loadPack, loadRaw, varints, type Pack } from './core/pack';
 import { distKm } from './core/geo';
+import { Work, type WorkFile } from './work';
 
 /** Everything the map knows, in the compact shape the build script wrote. Heavy detail files load on first use. */
 export interface Pipes {
@@ -45,6 +46,11 @@ export class Store {
   facMore = () => loadJson<{ t: Record<string, any>; g: Record<string, any[]>; o: Record<string, string>; r: Record<string, number[][]>; src: string }>('fac-more');
   prod = () => loadJson<{ src: string; f: [number, number, number, number, Unit[]][] }>('prod');
   section = (n: string) => loadJson<Section>('sec-' + n);
+  /** the companies behind the pipelines of Iraq; `crew` is there once they have loaded */
+  crew: Work | null = null;
+  async work() { const f = await loadJson<WorkFile>('work'); return (this.crew ??= new Work(f, this)); }
+  company(id: string): Company | undefined { return this.crew?.firms.get(id) ?? this.content.comp.list.find((c) => c.id === id); }
+  companyType(ty: string) { return this.content.comp.types[ty] ?? this.crew!.f.types[ty]; }
   async loadFull() { return (this.full ??= netOf(await loadPack('net1'))); }
   async loadFac() { return (this.fac ??= await loadJson<Fac>('fac')); }
   async loadFlares(): Promise<Flares> {
@@ -73,6 +79,12 @@ export class Store {
     let o = 0;
     for (let k = 0; k < net.n.length; k++) { if (net.f[k] === i) { const a: [number, number][] = []; for (let j = 0; j < net.n[k]; j++) a.push([net.xy[(o + j) * 2], net.xy[(o + j) * 2 + 1]]); out.push(a); } o += net.n[k]; }
     return out;
+  }
+  /** a point about half way along each feature */
+  middles(ids: Set<number>): Map<number, [number, number]> {
+    const net = this.full ?? this.net, best = new Map<number, [number, number]>();
+    for (let k = 0, o = 0; k < net.n.length; o += net.n[k++]) { const f = net.f[k]; if (ids.has(f) && net.n[k] > (best.get(f)?.[0] ?? 1)) best.set(f, [net.n[k], o + (net.n[k] >> 1)]); }
+    return new Map([...best].map(([f, [, j]]) => [f, [net.xy[j * 2], net.xy[j * 2 + 1]]]));
   }
   nearestFac(lon: number, lat: number, km: number): { i: number; d: number } | null {
     const F = this.fac; if (!F) return null;

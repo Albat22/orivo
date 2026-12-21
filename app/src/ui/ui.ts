@@ -30,8 +30,8 @@ export class UI {
   }
   // ---- header
   private top() {
-    const a = this.app, open = (p: string) => () => (a.panel === p ? a.close() : a.open(p));
-    const nav = h('nav', { 'aria-label': 'الأدلة' }, ([['iraq', 'ملف العراق'], ['companies', 'الشركات'], ['compare', 'مقارنة'], ['layers', 'الطبقات'], ['poster', 'ملصق'], ['about', 'المصادر']] as const).map(([p, t]) => h('button', { 'data-p': p, onclick: open(p) }, t)));
+    const a = this.app, open = (p: string) => () => (a.panel?.split(':')[0] === p ? a.close() : a.open(p));
+    const nav = h('nav', { 'aria-label': 'الأدلة' }, ([['iraq', 'ملف العراق'], ['work', 'شركات الأنابيب'], ['companies', 'الشركات'], ['compare', 'مقارنة'], ['layers', 'الطبقات'], ['poster', 'ملصق'], ['about', 'المصادر']] as const).map(([p, t]) => h('button', { 'data-p': p, onclick: open(p) }, t)));
     const input = h('input', { type: 'search', placeholder: 'ابحث عن خط أو حقل أو بلد أو مدينة', 'aria-label': 'بحث', autocomplete: 'off', enterkeyhint: 'search' }), hits = h('div.hits', { hidden: true });
     const find = h('div.find', { role: 'search' }, h('label', null, icon('search', 18), input), hits);
     const done = () => { hits.hidden = true; input.value = ''; input.blur(); document.body.classList.remove('finding'); };
@@ -50,12 +50,13 @@ export class UI {
   }
   private search(q: string) {
     const f = fold(q), a = this.app, st = a.store; if (!f) return [];
-    const stamp = `${!!st.fac}${a.atlas.searchPlaces.length}`;
+    const stamp = `${!!st.fac}${!!st.crew}${a.atlas.searchPlaces.length}`;
     if (!this.index || this.idxAt !== stamp) {
       const x: NonNullable<typeof this.index> = [], P = st.pipes, add = (t: string, s: string | [string, number, number], alt: string, w: number, go: () => void) => t && x.push({ t, s, f: fold(`${t} ${alt}`), w, go });
       for (const c of st.geo.countries) add(c.ar, 'بلد', c.en, 60, () => a.select({ t: 'country', id: c.a3 }, false, true));
       for (const i of st.content.iraq.items) add(i.ar, 'ملف العراق', i.en, 50, () => a.select({ t: 'iraq', id: i.id }, false, true));
-      for (const c of st.content.comp.list) add(c.ar, 'شركة', `${c.en} ${c.ab ?? ''}`, 40, () => a.select({ t: 'company', id: c.id }, false, true));
+      for (const c of new Set([...st.content.comp.list.map((c) => st.company(c.id)!), ...(st.crew?.firms.values() ?? [])])) add(c.ar, 'شركة', `${c.en} ${c.ab ?? ''}`, 40, () => a.select({ t: 'company', id: c.id }, false, true));
+      for (const [t, k, alt] of [['شركات الأنابيب في العراق', 'build', 'pipeline companies'], ['من صنع أنابيب العراق', 'make', 'مصانع معامل صناعة الأنابيب pipe mills'], ['صيانة أنابيب العراق', 'care', 'تشغيل تصليح maintenance'], ['فحص أنابيب العراق', 'check', 'inspection pigging']]) add(t, 'ملف العراق', alt, 52, () => a.open('work:' + k));
       for (const [t, e, lon, lat] of st.geo.places) add(t, 'مدينة', e, 45, () => { a.close(); a.scene.cam.flyTo({ lon, lat, range: 120, tilt: 0.8 }); });
       const seen = new Set<string>();
       for (const k in P.n) { const i = +k, t = P.n[k], id = t + P.c[i][0]; if (seen.has(id)) continue; seen.add(id); add(t, `${SUB_AR[P.s[i]]} · ${st.ar(st.countries(i)[0] ?? '')}`, P.e[k] ?? '', Math.min(30, 6 + P.km[i] / 60), () => a.select({ t: 'pipe', i }, false, true)); }
@@ -208,7 +209,7 @@ export class UI {
   }
   private menu(): Card {
     const a = this.app, it = (p: string, i: string, t: string, s: string, f?: () => void) => h('button', { onclick: f ?? (() => a.open(p)) }, icon(i), h('span', null, t, h('small', null, s)), h('em'));
-    return { kind: 'القائمة', title: 'استكشف', body: [h('div.list', null, it('iraq', 'iraq', 'ملف العراق', 'الاحتياطي والحقول وخطوط التصدير'), it('companies', 'building', 'الشركات', 'من يملك ويشغّل'), it('compare', 'compare', 'مقارنة', 'بلدان وجهًا لوجه'), it('', 'dark', a.look.dark ? 'خريطة الأرض' : 'خريطة سوداء', a.look.dark ? 'التضاريس وضوء الشمس' : 'الخطوط أوضح، وبيانات أقل', () => { a.close(); this.dark(!a.look.dark); }), it('layers', 'layers', 'الطبقات', 'كهرباء ومياه وموانئ وطرق'), it('', 'tour', 'جولة سريعة', 'ست محطات في دقيقة', () => { a.close(); this.tour(); }), it('poster', 'poster', 'ملصق', 'صورة جاهزة للنشر'), it('saved', 'save', 'محفوظاتك', 'على هذا الجهاز فقط'), it('about', 'info', 'الأرقام والمصادر', 'من أين جاءت البيانات'))] };
+    return { kind: 'القائمة', title: 'استكشف', body: [h('div.list', null, it('iraq', 'iraq', 'ملف العراق', 'الاحتياطي والحقول وخطوط التصدير'), it('work', 'pipe', 'شركات الأنابيب في العراق', 'من صنعها ومدّها ويصونها'), it('companies', 'building', 'الشركات', 'من يملك ويشغّل'), it('compare', 'compare', 'مقارنة', 'بلدان وجهًا لوجه'), it('', 'dark', a.look.dark ? 'خريطة الأرض' : 'خريطة سوداء', a.look.dark ? 'التضاريس وضوء الشمس' : 'الخطوط أوضح، وبيانات أقل', () => { a.close(); this.dark(!a.look.dark); }), it('layers', 'layers', 'الطبقات', 'كهرباء ومياه وموانئ وطرق'), it('', 'tour', 'جولة سريعة', 'ست محطات في دقيقة', () => { a.close(); this.tour(); }), it('poster', 'poster', 'ملصق', 'صورة جاهزة للنشر'), it('saved', 'save', 'محفوظاتك', 'على هذا الجهاز فقط'), it('about', 'info', 'الأرقام والمصادر', 'من أين جاءت البيانات'))] };
   }
   /** the parts of the lens column that do not fit above the map on a phone */
   private lensSheet(): Card {

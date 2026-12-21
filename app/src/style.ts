@@ -28,11 +28,11 @@ export function colorOf(s: Store, i: number, by: ColorBy): RGB {
   return SUBC[+p.s[i]];
 }
 export function visible(s: Store, i: number, k: Look): boolean {
+  if (k.only) return k.only.has(i);   // lines asked for by name show whatever else is switched off
   const p = s.pipes, l = +p.l[i];
   if (!k.subs[+p.s[i]] || !k.life[l]) return false;
   if (k.future && l !== 1 && l !== 2) return false;
   if (k.year !== null) { const y = p.y[i]; if (!y || y > k.year || l === 2) return false; }
-  if (k.only && !k.only.has(i)) return false;
   return true;
 }
 /** Writes one style texel per pipeline; the geometry never changes. */

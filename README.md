@@ -17,6 +17,8 @@
 
 - **حلّق على طول الخط:** الكاميرا تتبع أي أنبوب من بدايته إلى نهايته مع مقطع الارتفاع.
 - **الشمس:** مؤشر يغيّر الساعة، فتتبدل الظلال والغسق وأضواء المدن.
+- **خريطة سوداء:** زر واحد يطفئ صور الأقمار فتبرز الخطوط وحدها، وببيانات أقل.
+- **شركات الأنابيب في العراق:** من صنع الأنابيب ومن مدّها ومن يشغّلها ويصونها ومن يفحصها. بطاقة كل خط عراقي تعرض شركاته مع المصدر، وتقول «غير معلن» أو «استنتاج» حيث يلزم.
 - ملف العراق، دليل الشركات، مقارنة بين بلدين، طبقات (كهرباء وماء وطرق ونقل وكابلات وبحر)، جولة، وملصق PNG جاهز للنشر.
 - كل رابط يحفظ المشهد كما هو. يُثبَّت كتطبيق، ويعمل دون إنترنت بعد أول زيارة (ما عدا صور التقريب الشديد وتضاريسه).
 
@@ -47,9 +49,10 @@ GitHub Pages serves the repository root, so **run `npm run build` and commit the
 | `app/src/layers` | lines, points, labels |
 | `app/src/ui`, `styles.css` | everything around the map |
 | `app/src/app.ts`, `atlas.ts`, `scene.ts` | state and lenses, what is drawn and picked, the frame loop |
-| `data-src/` | source data, before packing |
+| `app/src/work.ts` | who made, laid, runs, maintains and inspects the pipelines of Iraq |
+| `data-src/` | source data, before packing. `work.json` holds the pipeline companies of Iraq: one row per line or area, each fact with its source |
 | `data/` | packed data the site loads |
-| `tools/` | data packing, publishing, static server |
+| `tools/` | data packing, the land of the black map (`build_land.py`), publishing, static server |
 
 ## Data sources and licences
 
@@ -63,6 +66,7 @@ GitHub Pages serves the repository root, so **run `npm run build` and commit the
 | Close-up satellite imagery | [EOxCloudless 2016](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the imagery; see the note on the tile service below |
 | Gas flaring by site, 2015–2025 | World Bank, Global Flaring and Methane Reduction Partnership. Satellite data from NOAA VIIRS, processed by the Payne Institute (Colorado School of Mines) | No explicit licence on the source page |
 | 150 power plants missing from OSM | World Resources Institute, Global Power Plant Database v1.3 | CC BY 4.0 |
+| Companies behind Iraq's pipelines | Company pages, trade press and Global Energy Monitor pages, listed in `data-src/work.json` and linked beside each fact. The pages were read as search extracts, so check the source before relying on a figure | Our own short summaries |
 | Fonts | Reem Kufi, Readex Pro | SIL OFL 1.1 |
 
 ### Before commercial use
@@ -82,7 +86,5 @@ The figures are taken from published reports. Some are computed from tonnes or p
 - Italy: [Shafaq News](https://shafaq.com/en/Economy/Iraq-s-exports-2-7B-in-oil-to-Italy-in-2024)
 - USA (EIA figures, as quoted): [Shafaq News](https://shafaq.com/en/Economy/Iraq-s-oil-exports-to-the-US-exceed-5-billion-in-2024)
 - Monthly level: [S&P Global](https://www.spglobal.com/commodity-insights/en/news-research/latest-news/crude-oil/012325-iraqi-crude-oil-exports-hit-4-month-low-of-315-mil-bd-in-dec)
-
-Iraq profile texts and company cards are our own summaries, each with a link to its source. Company names belong to their owners. No logos are included, and nothing here implies partnership or endorsement.
 
 Iraq profile texts and company cards are our own summaries, each with a link to its source. Company names belong to their owners. No logos are included, and nothing here implies partnership or endorsement.

@@ -4,6 +4,8 @@ import { FKIND, FKIND_AR, LIFE_AR, QUAL_AR, SUB_AR, type Company, type Gem, type
 import { FACC } from '../atlas';
 import { SECTIONS } from '../sections';
 import { LIFEC, SUBC, type RGB } from '../style';
+import { crewOf, firmOf, madeOf, toWork } from './work';
+import { TABS, type Firm } from '../work';
 import { big, h, icon, link, ltr, n1, num, rich, svg, type Kid } from './dom';
 
 export interface Card { kind: Kid; color?: string; title: string; en?: string; body: Kid[]; acts?: Kid[]; mount?: (el: HTMLElement) => void }
@@ -14,7 +16,7 @@ const osm = (o?: string) => { if (!o) return null; const t = o.replace(/^w\//, '
 const srcs = (...k: Kid[]) => { const a = k.flat(9).filter(Boolean) as Kid[]; return a.length ? h('div.srcs', null, 'المصادر: ', a.flatMap((x, i) => (i ? ['، ', x] : [x]))) : null; };
 export const refs = (keys: string[], S: Srcs) => keys.map((k) => { if (!S[k]) return null; const a = link(S[k][0].split(' — ')[0].replace(/ \(.*\)$/, ''), S[k][1]); a.title = S[k][0]; return a; }).filter((a, i, l) => a && l.findIndex((b) => b?.title === a.title) === i);
 const GST: Record<string, string> = { operating: 'عامل', construction: 'قيد الإنشاء', proposed: 'مقترح', 'in-development': 'قيد التطوير', discovered: 'مكتشف غير مطوّر', shelved: 'مؤجل', cancelled: 'ملغى', retired: 'خارج الخدمة', mothballed: 'متوقف', idle: 'متوقف', idled: 'متوقف', decommissioning: 'قيد التفكيك', abandoned: 'مهجور' };
-const own = (s?: string) => (s ? s.split(';').map((x) => { const m = x.trim().match(/^(.*?)\s*\[([\d.]+)\.?%\]$/); return m ? h('div', null, h('bdi', null, m[1]), +m[2] < 99.95 ? ` ${n1(+m[2])}٪` : '') : h('div', null, h('bdi', null, x.trim())); }) : null);
+const own = (s?: string) => (s && !/^unknown/i.test(s) ? s.split(';').map((x) => x.replace(/\[unknown ?%\]/i, '')).filter((x) => !/^\s*unknown\s*$/i.test(x)).map((x) => { const m = x.trim().match(/^(.*?)\s*\[([\d.]+)\.?%\]$/); return m ? h('div', null, h('bdi', null, m[1]), +m[2] < 99.95 ? ` ${n1(+m[2])}٪` : '') : h('div', null, h('bdi', null, x.trim())); }) : null);
 const capAr = (g: Gem): [Kid, string] | null => (g.fuel === 'Gas' || !g.boed ? (g.bcm ? [n1(g.bcm), 'السعة، مليار م³/سنة'] : g.cap ? [ltr(g.cap), 'السعة'] : null) : [big(g.boed), 'السعة، برميل/يوم']);
 const dia = (g?: Gem, t?: Record<string, string>) => { if (g?.dia) return ltr(g.dia.replace(/\bin\b/g, 'inch').replace(/inch/g, '″').replace(/ ″/g, '″')); const d = parseFloat(t?.diameter ?? ''); return d ? (d > 80 ? [ltr(n1(d / 25.4) + '″'), ` (${num(d)} مم)`] : ltr(n1(d) + '″')) : null; };
 
@@ -24,7 +26,7 @@ export async function cardFor(app: App, s: Sel): Promise<Card> {
     case 'pipe': return pipe(app, s.i);
     case 'fac': return facility(app, s.i);
     case 'country': return country(app, s.id);
-    case 'company': return company(app, st.content.comp.list.find((c) => c.id === s.id)!);
+    case 'company': return company(app, s.id);
     case 'iraq': return iraqItem(app, st.content.iraq.items.find((c) => c.id === s.id)!);
     case 'flare': {
       const f = await st.loadFlares(), n = f.more.names[f.name[s.i]], ar = f.more.ar[f.name[s.i]], v = f.more ? Array.from({ length: 11 }, (_, y) => f.v[y * f.n + s.i]) : [], cc = f.more.cc[f.c[s.i]], y = app.flareYear, op = f.more.ops[f.op[s.i]];
@@ -66,11 +68,13 @@ export function yearBars(v: number[], on: number, pick?: (i: number) => void, fi
 }
 
 async function pipe(app: App, i: number): Promise<Card> {
-  const st = app.store, P = st.pipes, [m] = await Promise.all([st.more(), st.loadFac()]), gi = P.g[i]?.[0], g = gi !== undefined ? m.gem[gi] : undefined, t = m.t[i] ?? {}, cs = st.countries(i), S = st.content.own;
+  const st = app.store, P = st.pipes, [m, , W] = await Promise.all([st.more(), st.loadFac(), st.work().catch(() => null)]), gi = P.g[i]?.[0], g = gi !== undefined ? m.gem[gi] : undefined, t = m.t[i] ?? {}, cs = st.countries(i), S = st.content.own;
   const life = +P.l[i], c = rgb(SUBC[+P.s[i]]);
   // who runs it: a sourced rule, then the tag, then a cautious inference from the connected lines
   const rule = g && S.rules.find((r: any) => r.pids.includes(g.pid)), part = rule?.TUR ? (cs.length === 1 && cs[0] === 'TUR' ? rule.TUR : rule.other) : rule;
-  const op: Kid = part ? [part.ops.map((o: any) => h('div', null, o.ar, small(ltr(o.en)))), part.differ && small('المصادر تختلف.'), small(part.note)] : t.operator ? h('bdi', null, t.operator) : m.co[i] ? [h('bdi', null, m.co[i][0]), small('استنتاج من الخطوط المتصلة به، لا تذكره المصادر صراحة.')] : null;
+  // the lines of Iraq have more to tell: who made, laid, runs, maintains and inspected them
+  const crew = W && crewOf(app, W, i, { gem: g?.pid, wiki: g?.wiki, way: m.w[i]?.[0], dia: g?.dia, tag: t.diameter });
+  const op: Kid = crew ? null : part ? [part.ops.map((o: any) => h('div', null, o.ar, small(ltr(o.en)))), part.differ && small('المصادر تختلف.'), small(part.note)] : t.operator ? h('bdi', null, t.operator) : m.co[i] ? [h('bdi', null, m.co[i][0]), small('استنتاج من الخطوط المتصلة به، لا تذكره المصادر صراحة.')] : null;
   const w = walk(st.paths(i)), ends: Kid[] = [];
   if (w.p.length) for (const [k, q] of [['يبدأ قرب', w.p[0]], ['ينتهي قرب', w.p[w.p.length - 1]]] as const) { const n = st.nearestFac(q[0], q[1], 3); if (n) ends.push(row(k, h('button', { style: { 'text-decoration': 'underline', 'text-underline-offset': '3px' }, onclick: () => app.select({ t: 'fac', i: n.i }) }, st.fac!.n[n.i] || FKIND_AR[+st.fac!.k[n.i]]), ` (${n1(n.d)} كم)`)); }
   const y = P.y[i] || (g?.y ? parseInt(g.y) : 0);
@@ -80,17 +84,18 @@ async function pipe(app: App, i: number): Promise<Card> {
     body: [
       h('div.lead', null, h('div', null, h('b', null, num(P.km[i])), 'كم على الخريطة'), y ? h('div', null, h('b', null, y), life === 0 ? 'سنة التشغيل' : 'السنة المعلنة') : null, g && capAr(g) ? h('div', null, h('b', null, capAr(g)![0]), capAr(g)![1]) : null),
       w.km > 3 && h('div.profile', { id: 'profile' }),
+      crew, crew && h('h3', null, 'بيانات الخط'),
       h('dl', null,
         row('البلد', cs.map((a, k) => h('div', null, st.ar(a), cs.length > 1 && P.ck[i] ? ` ${num(P.ck[i][k])} كم` : ''))),
         row('من', g?.from && h('bdi', null, g.from)), row('إلى', g?.to && h('bdi', null, g.to)), ...ends,
-        row('المشغّل', op), row('المالك', own(g?.own) ?? (t.owner && h('bdi', null, t.owner))), row('الشركة الأم', g?.par && g.par !== g.own && own(g.par)),
-        row('القطر', dia(g, t)), row('مصدر المادة', g?.fsrc && h('bdi', null, g.fsrc)), row('الكلفة', g?.cost && ltr(g.cost)), row('توقف', g?.stop),
+        row('المشغّل', op), row('المالك', own(g?.own) ?? (t.owner && h('bdi', null, t.owner)), rule?.TUR && !cs.includes('TUR') && small('مالك القسم التركي. GEM لا تذكر مالك القسم العراقي.')), row('الشركة الأم', g?.par && g.par !== g.own && own(g.par)),
+        row('القطر', dia(g, t)), !crew && row('طريقة الصنع', madeOf(g?.dia, t.diameter)), row('مصدر المادة', g?.fsrc && h('bdi', null, g.fsrc)), row('الكلفة', g?.cost && `${big(+g.cost)} دولار`), row('توقف', g?.stop),
         row('الطول المعلن', g?.len && Math.abs(g.len - P.km[i]) > 5 && [num(g.len), ' كم']),
         row('دقة المسار', QUAL_AR[+P.q[i]], P.q[i] === '2' && small('رُسم بين طرفيه لأن المصدر لا ينشر المسار الفعلي.')),
         row('الموقع', P.off[i] === '1' ? 'بحري' : null), row('اسم آخر', g?.alt && h('bdi', null, g.alt)), row('الضغط', t.pressure && ltr(t.pressure))),
       t['substance:inferred'] && h('p.note', null, 'نوع المادة مستنتج من الخطوط المجاورة، وليس مذكورًا في OpenStreetMap.'),
       P.g[i]?.length > 1 && [h('h3', null, 'مقاطع أخرى بنفس المسار'), h('div.list', null, P.g[i].slice(1, 8).map((k) => h('div.row', null, h('i', { style: { '--c': c } }), h('span', null, link(m.gem[k].n + (m.gem[k].sg ? ` — ${m.gem[k].sg}` : ''), m.gem[k].wiki)), h('em', null, GST[m.gem[k].st] ?? ''))))],
-      srcs(g && link(`Global Energy Monitor (${g.pid}، حُدّث ${g.upd ?? '—'})`, g.wiki), (m.w[i] ?? []).slice(0, 1).map((x) => link(`OpenStreetMap${m.wn[i] ? ` (${m.wn[i]} مسارات)` : ''}`, `https://www.openstreetmap.org/way/${x}`)), part && refs(part.s, S.src)),
+      srcs(g && link(`Global Energy Monitor (${g.pid}، حُدّث ${g.upd ?? '—'})`, g.wiki), (m.w[i] ?? []).slice(0, 1).map((x) => link(`OpenStreetMap${m.wn[i] ? ` (${m.wn[i]} مسارات)` : ''}`, `https://www.openstreetmap.org/way/${x}`)), !crew && part && refs(part.s, S.src)),
     ],
     mount: (el) => { const p = el.querySelector<HTMLElement>('#profile'); if (p) profile(app, p, w, c, i); },
   };
@@ -154,13 +159,16 @@ async function country(app: App, id: string): Promise<Card> {
 export const pipeRow = (app: App, i: number, cc: string | null = null) => { const P = app.store.pipes, l = +P.l[i]; return h('button', { onclick: () => app.select({ t: 'pipe', i }) }, h('i', { style: { '--c': rgb(SUBC[+P.s[i]]) } }), h('span', null, h('bdi', null, app.store.name(i)), l ? small(h('span', { style: { color: rgb(LIFEC[l]) } }, LIFE_AR[l])) : null), h('em', null, `${num(app.store.kmIn(i, cc))} كم`)); };
 export const compRow = (app: App, x: Company) => h('button', { onclick: () => app.select({ t: 'company', id: x.id }) }, h('i.dot', { style: { '--c': app.store.content.comp.types[x.ty]?.color } }), h('span', null, x.ar, small(ltr(x.en))), h('em', null, x.p?.length ? `${x.p.length} خط` : ''));
 
-function company(app: App, x: Company): Card {
-  const T = app.store.content.comp.types[x.ty], P = app.store.pipes, ps = (x.p ?? []).slice().sort((a, b) => P.km[b] - P.km[a]), F = app.store.fac;
+async function company(app: App, id: string): Promise<Card> {
+  const st = app.store, W = await st.work().catch(() => null), x = st.company(id) as Firm, T = st.companyType(x.ty), P = st.pipes, F = st.fac;
+  // its lines in Iraq are listed by what it did for them; the rest are the ones its name is tagged on
+  const iraq = W?.linesOf(id) ?? [], more = (x.p ?? []).filter((i) => !iraq.includes(i)).sort((a, b) => P.km[b] - P.km[a]), ps = [...iraq, ...more], tab = [app.tab, ...TABS].find((t) => x.did?.[t]);
   return {
-    kind: T.ar, color: T.color, title: x.ar, en: x.en,
+    kind: tab ? [toWork(app, tab, 'شركات الأنابيب'), ' · ', T.ar] : T.ar, color: T.color, title: x.ar, en: x.en,
     acts: [ps.length > 0 && h('button.main', { onclick: () => { app.look.only = new Set(ps); app.apply(); app.fitAll(ps); } }, 'أظهر خطوطها فقط')],
-    body: [x.about && h('p', null, x.about), h('dl', { style: { 'margin-top': '14px' } }, row('الملكية', x.own), row('المقر', x.city && [x.city.ar, '، ', app.store.ar(x.c)]), row('الموقع', x.web && link(x.web.replace(/^https?:\/\/(www\.)?|\/$/g, ''), x.web))),
-      ps.length > 0 && [h('h3', null, `خطوطها على الخريطة (${ps.length})`), h('div.list', null, ps.slice(0, 25).map((i) => pipeRow(app, i)))],
+    body: [x.about && h('p', null, x.about), h('dl', { style: { 'margin-top': '14px' } }, row('الملكية', x.own), row('المقر', [x.city && [x.city.ar, '، '], st.ar(x.c)]), row('الموقع', x.web && link(x.web.replace(/^https?:\/\/(www\.)?|\/$/g, ''), x.web))),
+      W && firmOf(app, W, x),
+      more.length > 0 && [h('h3', null, `${iraq.length ? 'خطوط أخرى باسمها' : 'خطوطها على الخريطة'} (${more.length})`), h('div.list', null, more.slice(0, 25).map((i) => pipeRow(app, i)))],
       F && x.f?.length ? [h('h3', null, 'منشآتها'), h('div.list', null, x.f.slice(0, 20).map((i) => facRow(app, i)))] : null, srcs((x.src ?? []).map((s) => link(s[0], s[1])))],
   };
 }

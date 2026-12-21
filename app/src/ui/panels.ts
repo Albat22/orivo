@@ -3,6 +3,8 @@ import { GROUPS, SECTIONS } from '../sections';
 import type { Card } from './cards';
 import { compRow, refs, rgb } from './cards';
 import { SUBC, YEARC } from '../style';
+import { workPanel } from './work';
+import { tabOf } from '../work';
 import { big, h, icon, link, ltr, n1, num, rich, type Kid, fold } from './dom';
 
 export async function panelFor(app: App, p: string): Promise<Card> {
@@ -12,6 +14,7 @@ export async function panelFor(app: App, p: string): Promise<Card> {
   if (k === 'poster') return (await import('./poster')).poster(app);
   if (k === 'about') return about(app);
   if (k === 'saved') return saved(app);
+  if (k === 'work') return workPanel(app, await st.work(), tabOf(p)!);
   if (k === 'companies') {
     const T = st.content.comp.types, box = h('div'), q = h('input', { type: 'search', placeholder: 'اسم الشركة', style: { width: '100%', background: 'var(--ink2)', border: '1px solid var(--line)', 'border-radius': '8px', padding: '9px 12px' }, 'aria-label': 'ابحث في الشركات' });
     const draw = () => { const s = fold(q.value); box.replaceChildren(...Object.keys(T).map((t) => { const l = st.content.comp.list.filter((c) => c.ty === t && (!s || fold(`${c.ar} ${c.en} ${c.ab ?? ''}`).includes(s))); return l.length ? h('section', null, h('h3', null, T[t].ar), h('div.list', null, l.map((c) => compRow(app, c)))) : ''; }).filter(Boolean) as Node[]); if (!box.childNodes.length) box.append(h('p', { style: { 'margin-top': '16px' } }, 'لا توجد شركة بهذا الاسم.')); };
@@ -22,6 +25,7 @@ export async function panelFor(app: App, p: string): Promise<Card> {
   const I = st.content.iraq, c = st.country.get('IRQ')!, G: [string, string[]][] = [['خطوط التصدير والنقل', ['pipe', 'route', 'project']], ['الحقول', ['field']], ['الغاز', ['gas']], ['المصافي', ['refinery']]];
   return {
     kind: 'ملف', color: rgb(SUBC[0]), title: 'العراق: النفط والغاز', en: 'Iraq',
+    acts: [h('button.main', { onclick: () => app.open('work') }, icon('pipe', 18), 'شركات الأنابيب')],
     body: [
       h('div.lead', null, h('div', null, h('b', null, num(c.km.oil)), 'كم خطوط نفط عاملة'), h('div', null, h('b', null, num(c.km.gas)), 'كم خطوط غاز عاملة'), h('div', null, h('b', null, n1(c.fl[10])), 'مليار م³ غاز محروق 2025')),
       h('dl', null, I.facts.map((f) => [h('dt', null, f.k), h('dd', null, rich(f.v), h('small', null, refs(f.s, I.src).flatMap((r, i) => (i ? ['، ', r] : [r]))))])),
@@ -60,6 +64,7 @@ function about(app: App): Card {
   const lic: [string, string, string, string][] = [
     ['OpenStreetMap', 'https://www.openstreetmap.org/copyright', `المسارات والمنشآت والطبقات الإضافية (${v.osm})`, 'ODbL 1.0'], ['Global Energy Monitor', 'https://globalenergymonitor.org/', `الخطوط (نفط ${v.goit}، غاز ${v.ggit}) والحقول (${v.goget})`, 'CC BY 4.0'], ['Natural Earth', 'https://www.naturalearthdata.com/', 'الحدود والسواحل والأنهار', 'ملكية عامة'], ['NASA GIBS', 'https://www.earthdata.nasa.gov/', 'صور Blue Marble وأضواء الليل Black Marble', 'ملكية عامة'], ['EOxCloudless 2016', 'https://cloudless.eox.at', 'صور الأقمار الصناعية القريبة', 'CC BY 4.0'], ['AWS Terrain Tiles', 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md', 'التضاريس', 'حسب المصدر'], ['World Bank GFMR', 'https://www.worldbank.org/en/programs/gasflaringreduction', 'حرق الغاز 2015–2025', 'راجع شروط البنك قبل الاستخدام التجاري'], ['WRI Global Power Plant Database', 'https://datasets.wri.org/dataset/globalpowerplantdatabase', '150 محطة كهرباء', 'CC BY 4.0'],
   ];
+  const w = app.store.crew?.f; if (w) lic.push(['صفحات شركات وأخبار', '', `الشركات وراء خطوط العراق: ${Object.keys(w.src).length} مصدرًا، كل واحد بجانب معلومته`, 'ملخصاتنا، مع رابط المصدر']);
   return {
     kind: 'عن الأطلس', title: 'الأرقام والمصادر',
     body: [

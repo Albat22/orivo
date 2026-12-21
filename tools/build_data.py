@@ -85,6 +85,9 @@ LIFE = {'active': 0, 'construction': 1, 'proposed': 2, 'disused': 3, 'abandoned'
 SUB = {'oil': 0, 'gas': 1, 'condensate': 2}
 QUAL = {'accurate': 0, 'approx': 1, 'schematic': 2}
 SOURCE = {'osm': 0, 'gem': 1, 'both': 2}
+# OpenStreetMap still draws the Iraqi end of the line across Saudi Arabia as working; it has been shut since 1990 (gem.wiki, IPSA)
+shut = [f for f in F if f['l'] == 'active' and 'العراقي السعودي' in f['t'].get('operator', '')]
+for f in shut: f['l'] = 'disused'
 
 def year_of(f):
     g = GEM[f['g'][0]] if f['g'] else None
@@ -194,6 +197,9 @@ save('wells', pack({'n': u32([len(w)]), 'xy': varint(np.diff(q, axis=0, prepend=
 
 # ---------------------------------------------------------------- countries, borders, water lines
 W, B, A = load('world'), load('basemap'), load('admin1'); S = load('stats')
+for f in shut:
+    for c, km in f['ck'].items():
+        o = S['by_country_km'][c]; o[f['s']] = round(o[f['s']] - km, 1); o[f['s'] + '_inactive'] = round(o.get(f['s'] + '_inactive', 0) + km, 1)
 prod, fl = load('prod'), load('flares')
 po, pg = collections.Counter(), collections.Counter()
 for x in prod['fields']:
@@ -302,6 +308,33 @@ for it in content['iraq']['items']:
     r = rx(l.get('field')) if isinstance(l.get('field'), dict) and 're' in l['field'] else None
     it['f'] = [i for i, x in enumerate(FA) if r and fc[i] == 'IRQ' and x['k'] == 'field' and r.search(fnm[i])][:8]
 save('content', content)
+
+# who made, built, runs, maintains and inspects every line in Iraq
+work = json.loads((SRC / 'work.json').read_text())
+PARTS = ('make', 'build', 'run', 'care', 'check')
+firms = {c['id'] for c in content['comp']['list']} | {c['id'] for c in work['co']}
+def entry(o):
+    e = {**work['set'].get(o.get('use'), {}), **{k: v for k, v in o.items() if k in PARTS + ('log', 'note', 'differ', 'how')}}
+    keys = [k for p in PARTS if isinstance(e.get(p), list) for x in e[p] for k in x[2]] + [k for x in e.get('log', []) for k in x[2]] + [k for n in ('note', 'how') if n in e for k in e[n][1]]
+    lost = [k for k in keys if k not in work['src'] and k not in ('gem', 'osm')] + [x[0] for p in PARTS if isinstance(e.get(p), list) for x in e[p] if x[0].isascii() and x[0] not in firms]
+    assert not lost, (o, lost)
+    return e
+def middle(f):
+    p = undelta(max(f['p'], key=len), f.get('sc', 1e5)); return p[len(p) // 2]
+rows, at, irq = [{}], {}, {i for i, f in enumerate(F) if 'IRQ' in f['cc']}
+for o in work['lines']:
+    rows.append(entry(o)); mine = set(o.get('f', [])) | {i for i, f in enumerate(F) if f['g'] and GEM[f['g'][0]]['pid'] in o.get('pid', [])}
+    mine = {i for i in mine if F[i]['cc'] == [o['cc']]} if o.get('cc') == 'TUR' else mine & irq
+    assert mine, o
+    at |= {i: len(rows) - 1 for i in mine}
+for o in work['areas']:
+    rows.append(entry(o)); a, b, c, d = o['box']
+    mine = {i for i in irq - set(at) if not F[i]['g'] and a <= middle(F[i])[0] <= c and b <= middle(F[i])[1] <= d}
+    assert mine, o
+    at |= {i: len(rows) - 1 for i in mine}
+at |= {i: 0 for i in irq - set(at)}
+print('Iraqi lines', len(irq), 'without a known company', [i for i in irq if not at[i]])
+save('work', {**{k: work[k] for k in ('date', 'types', 'co', 'guide', 'guideSrc', 'news', 'src')}, 'rows': rows, 'at': at})
 
 # ---------------------------------------------------------------- elevation (bundled, used until tiles stream in)
 # world: one byte per sample, 0 = sea, else ((v - 1) / 254)^2 * 8850 m;  gulf: row deltas of height / 6 m

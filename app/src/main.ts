@@ -53,7 +53,7 @@ async function boot() {
   }
   scene.terrain.image('day-gulf');
   const step = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 600 }) : setTimeout(r, 60)));
-  const t1 = performance.now(); atlas.rest(step).then(() => atlas.loadRings()).then(() => ((window as any).ORIVO.ready = performance.now() - t1)).catch((e) => { console.error(e); ui.toast('لم تكتمل بعض الطبقات. أعد تحميل الصفحة عند عودة الاتصال.'); });
+  const t1 = performance.now(); atlas.rest(step).then(() => atlas.loadRings()).then(() => store.work()).then(() => ((window as any).ORIVO.ready = performance.now() - t1)).catch((e) => { console.error(e); ui.toast('لم تكتمل بعض الطبقات. أعد تحميل الصفحة عند عودة الاتصال.'); });
   if ('serviceWorker' in navigator && import.meta.env.PROD && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot().catch((e) => { console.error(e); fail(navigator.onLine ? 'تعذّر تحميل الخريطة. أعد تحميل الصفحة.' : 'لا يوجد اتصال. افتح الخريطة مرة واحدة وأنت متصل، وستعمل بعدها دون إنترنت.'); });

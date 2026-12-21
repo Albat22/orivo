@@ -21,6 +21,8 @@ export const STYLES = {
   gas: { font: `500 {}px ${X}`, size: 12, color: '#8fc6ff' },
   condensate: { font: `500 {}px ${X}`, size: 12, color: '#dcf08a' },
   value: { font: `500 {}px ${X}`, size: 13, color: '#ffffff', subSize: 11 },
+  firm: { font: `500 {}px ${X}`, size: 12.5, color: '#fbf6e9' },
+  mill: { font: `500 {}px ${X}`, size: 13, color: '#ffffff', dot: 2 },
 } satisfies Record<string, Style>;
 
 const VS = `layout(location=0) in vec2 aQ; layout(location=1) in vec4 aR; layout(location=2) in vec4 aU; layout(location=3) in float aA;
