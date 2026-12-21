@@ -1,9 +1,10 @@
 import { distKm } from '../core/geo';
-import { LENSES, type App } from '../app';
+import { LENSES, type App, type LensId } from '../app';
 import { LIFE_AR, SUB_AR, FKIND, FKIND_AR } from '../store';
 import { LIFEC, QUALC, SUBC, YEARC, YEARS, type ColorBy } from '../style';
 import { cardFor, pipeRow, rgb, yearBars, type Card } from './cards';
-import { panelFor, savedList, setSaved } from './panels';
+import { backSteps } from './back';
+import { keepDark, panelFor, savedList, setSaved } from './panels';
 import { $, big, fill, fold, h, icon, n1, num, type Kid } from './dom';
 
 const SHARE_BASE = () => location.href.split('#')[0];
@@ -20,12 +21,12 @@ export class UI {
       if (w === 'flight') { this.flightBtn(); this.story(); }
       if (w === 'fly') (document.querySelector('#profile') as any)?.follow?.();
       if (w === 'tour') this.story();
+      if (w === 'dark') { this.darkNow(); if (app.panel === 'layers') this.sheet(true); }
       if (w === 'fail') this.toast('تعذّر تحميل هذه الطبقة. تحقق من الاتصال.');
     });
     let t = 0;
-    app.scene.onFrame.push(() => { const n = performance.now(); if (n - t > 900 && !app.scene.cam.moving && !document.body.classList.contains('booting')) { t = n; const x = app.hash(); if (x !== location.hash) history.replaceState(null, '', x); } });
-    addEventListener('resize', () => this.layout());
-    addEventListener('hashchange', () => app.restore(location.hash));
+    app.scene.onFrame.push(() => { const n = performance.now(); if (n - t > 900 && !app.scene.cam.moving && !document.body.classList.contains('booting')) { t = n; const x = app.hash(); if (x !== location.hash) history.replaceState(history.state, '', x); } });
+    addEventListener('resize', () => this.layout()); this.darkNow();
   }
   // ---- header
   private top() {
@@ -52,13 +53,13 @@ export class UI {
     const stamp = `${!!st.fac}${a.atlas.searchPlaces.length}`;
     if (!this.index || this.idxAt !== stamp) {
       const x: NonNullable<typeof this.index> = [], P = st.pipes, add = (t: string, s: string | [string, number, number], alt: string, w: number, go: () => void) => t && x.push({ t, s, f: fold(`${t} ${alt}`), w, go });
-      for (const c of st.geo.countries) add(c.ar, 'بلد', c.en, 60, () => a.select({ t: 'country', id: c.a3 }));
-      for (const i of st.content.iraq.items) add(i.ar, 'ملف العراق', i.en, 50, () => a.select({ t: 'iraq', id: i.id }));
-      for (const c of st.content.comp.list) add(c.ar, 'شركة', `${c.en} ${c.ab ?? ''}`, 40, () => a.select({ t: 'company', id: c.id }));
+      for (const c of st.geo.countries) add(c.ar, 'بلد', c.en, 60, () => a.select({ t: 'country', id: c.a3 }, false, true));
+      for (const i of st.content.iraq.items) add(i.ar, 'ملف العراق', i.en, 50, () => a.select({ t: 'iraq', id: i.id }, false, true));
+      for (const c of st.content.comp.list) add(c.ar, 'شركة', `${c.en} ${c.ab ?? ''}`, 40, () => a.select({ t: 'company', id: c.id }, false, true));
       for (const [t, e, lon, lat] of st.geo.places) add(t, 'مدينة', e, 45, () => { a.close(); a.scene.cam.flyTo({ lon, lat, range: 120, tilt: 0.8 }); });
       const seen = new Set<string>();
-      for (const k in P.n) { const i = +k, t = P.n[k], id = t + P.c[i][0]; if (seen.has(id)) continue; seen.add(id); add(t, `${SUB_AR[P.s[i]]} · ${st.ar(st.countries(i)[0] ?? '')}`, P.e[k] ?? '', Math.min(30, 6 + P.km[i] / 60), () => a.select({ t: 'pipe', i })); }
-      if (st.fac) st.fac.n.forEach((t, i) => add(t, /^محطة/.test(t) && FKIND[+st.fac!.k[i]] === 'field' ? 'محطة' : FKIND_AR[+st.fac!.k[i]], st.fac!.e[i] ?? '', 14 + Math.min(20, (st.fac!.p[i] ?? 0) / 10) + (FKIND[+st.fac!.k[i]] === 'refinery' ? 8 : 0), () => a.select({ t: 'fac', i })));
+      for (const k in P.n) { const i = +k, t = P.n[k], id = t + P.c[i][0]; if (seen.has(id)) continue; seen.add(id); add(t, `${SUB_AR[P.s[i]]} · ${st.ar(st.countries(i)[0] ?? '')}`, P.e[k] ?? '', Math.min(30, 6 + P.km[i] / 60), () => a.select({ t: 'pipe', i }, false, true)); }
+      if (st.fac) st.fac.n.forEach((t, i) => add(t, /^محطة/.test(t) && FKIND[+st.fac!.k[i]] === 'field' ? 'محطة' : FKIND_AR[+st.fac!.k[i]], st.fac!.e[i] ?? '', 14 + Math.min(20, (st.fac!.p[i] ?? 0) / 10) + (FKIND[+st.fac!.k[i]] === 'refinery' ? 8 : 0), () => a.select({ t: 'fac', i }, false, true)));
       const PK = ['مدينة', 'بلدة', 'قرية', 'حي', 'حي', 'حي', 'مسطح مائي', 'منطقة', 'جبال', 'وادٍ', 'جزيرة', 'قمة'];
       for (const p of a.atlas.searchPlaces) add(p.t, [PK[p.kind] ?? 'مكان', p.lon, p.lat], '', 12 - p.r * 0.5, () => { a.close(); a.scene.cam.flyTo({ lon: p.lon, lat: p.lat, range: p.kind === 0 ? 60 : p.kind < 6 ? 22 : 90, tilt: 0.85 }); });
       this.index = x; this.idxAt = stamp;
@@ -83,6 +84,7 @@ export class UI {
   private lens() {
     const a = this.app, st = a.store, el = $('#lens'), T = a.totals(), c = a.country ? st.country.get(a.country)! : null, g = st.geo;
     const scope = c && a.lens !== 'exports' && h('button.scope', { onclick: () => a.setCountry(null), 'aria-label': `إلغاء تحديد ${c.ar}` }, c.ar, icon('close', 14));
+    const out = a.lens !== 'net' && h('button.out', { onclick: () => a.setLens('net') }, icon('back', 15), 'الشبكة');
     const subs = (km = true) => h('div.legend', null, ['نفط', 'غاز', 'مكثفات'].map((n, i) => h('button', { 'aria-pressed': String(a.look.subs[i]), onclick: () => a.toggleSub(i), title: a.look.subs[i] ? `أخفِ خطوط ${n}` : `أظهر خطوط ${n}` }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, km ? `${big(T.sub[i])} كم` : ''))));
     const top = (rows: { t: string; v: number; s: string; go?: () => void; c?: string }[]) => { const m = Math.max(...rows.map((r) => r.v), 1e-9); return h('div.rank.long', null, rows.map((r) => h('button', { onclick: r.go }, h('span', null, h('bdi', null, r.t)), h('em', null, r.s), h('i', { style: { '--v': `${(r.v / m) * 100}%`, '--c': r.c ?? '' } })))); };
     let k: Kid[] = [];
@@ -123,7 +125,7 @@ export class UI {
       k = [h('h1', null, 'خطوط لم تُفتح بعد'), h('p.say', null, h('b', null, `${num(T.life[1])} كم`), ' قيد الإنشاء و', h('b', null, `${num(T.life[2])} كم`), ` مقترحة${c ? ' في ' + c.ar : ' حول العالم'}. المقترح قد لا يُبنى أبدًا.`), subs(), h('div.list.long', { style: { 'margin-top': '10px' } }, l.slice(0, 8).map((i) => pipeRow(a, i, c?.a3 ?? null)))];
     }
     const y = el.scrollTop;
-    fill(el, scope, k, h('button.more', { onclick: () => a.open('lens') }, 'تفاصيل وخيارات'));
+    fill(el, out, scope, k, h('button.more', { onclick: () => a.open('lens') }, 'تفاصيل وخيارات'));
     el.scrollTop = el.dataset.l === a.lens ? y : 0; el.dataset.l = a.lens;
     if (a.lens === 'time') this.yearNow();
     this.layout();
@@ -143,10 +145,13 @@ export class UI {
     const a = this.app;
     this.sun = h('input', { type: 'range', min: 0, max: 24, step: 0.1, 'aria-label': 'ساعة النهار في مركز الخريطة', oninput: () => { a.setHour(+this.sun.value); this.sunNow(); } });
     this.sunT = h('b');
-    fill($('#dock'), h('div.lenses', { role: 'group', 'aria-label': 'العدسات' }, LENSES.map((l) => h('button', { 'data-l': l.id, onclick: () => a.setLens(l.id) }, icon(l.id, 19), l.ar))), h('div.sun', null, h('label', null, 'الشمس', this.sunT), this.sun));
+    fill($('#dock'), h('div.lenses', { role: 'group', 'aria-label': 'العدسات' }, LENSES.map((l) => h('button', { 'data-l': l.id, onclick: (e: Event) => this.pickLens(l.id, e.timeStamp) }, icon(l.id, 19), l.ar))), h('div.sun', null, h('label', null, 'الشمس', this.sunT), this.sun));
     this.dockState();
     let last = -1; a.scene.onFrame.push(() => { const x = a.scene.hour; if (Math.abs(x - last) > 0.03 && document.activeElement !== this.sun) { last = x; this.sun.value = String(x); this.sunNow(); } });
   }
+  /** pressing the open lens again leaves it; the second half of a double click does not */
+  private lensAt = 0;
+  private pickLens(l: LensId, t: number) { const a = this.app, again = a.lens === l; if (again && t - this.lensAt < 600) return; this.lensAt = t; a.setLens(again ? 'net' : l); }
   private sunNow() {
     const v = +this.sun.value % 24, H = Math.floor(v), M = Math.floor((v - H) * 6) * 10, day = v > 6 && v < 18;
     this.sunT.textContent = `${String(H).padStart(2, '0')}:${String(M).padStart(2, '0')}`;
@@ -159,12 +164,19 @@ export class UI {
     const a = this.app, cam = a.scene.cam, b = (n: string, t: string, f: () => void) => h('button', { 'aria-label': t, title: t, onclick: f }, icon(n));
     const north = h('button', { 'aria-label': 'الشمال إلى الأعلى', title: 'الشمال إلى الأعلى', onclick: () => cam.flyTo({ heading: 0 }) }), nd = icon('fly');
     nd.querySelector('path')!.setAttribute('d', 'M12 3l4 9H8zM12 21l-4-9h8z'); nd.querySelector('path')!.setAttribute('fill', 'none'); north.append(nd);
-    fill($('#tools'), b('tour', 'جولة سريعة', () => this.tour()), b('tilt', 'إمالة المشهد', () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), north, h('div.zoom', null, b('plus', 'تقريب', () => cam.zoomBy(0.5)), b('minus', 'إبعاد', () => cam.zoomBy(2))));
+    const dark = b('dark', 'خريطة سوداء', () => this.dark(!a.look.dark)); dark.id = 'dark';
+    fill($('#tools'), dark, b('tour', 'جولة سريعة', () => this.tour()), b('tilt', 'إمالة المشهد', () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), north, h('div.zoom', null, b('plus', 'تقريب', () => cam.zoomBy(0.5)), b('minus', 'إبعاد', () => cam.zoomBy(2))));
     a.scene.onFrame.push(() => { nd.style.transform = `rotate(${-cam.heading}rad)`; });
   }
+  /** the choice is kept on this device */
+  dark(on: boolean) { this.app.setDark(on); keepDark(on); }
+  private darkNow() {
+    const on = this.app.look.dark; document.documentElement.classList.toggle('dark', on); $('#dark').setAttribute('aria-pressed', String(on));
+    $('meta[name=theme-color]').setAttribute('content', on ? '#000000' : '#0a1a1e'); this.credit(); this.layout();
+  }
   private credit() {
-    const s = this.app.scene.terrain.stream.source;
-    $('#credit').innerHTML = `© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · <a href="https://globalenergymonitor.org" target="_blank" rel="noopener">Global Energy Monitor</a> (CC BY 4.0) · Natural Earth · NASA · AWS Terrain Tiles · ${s.credit}`;
+    const s = this.app.scene.terrain.stream.source, near = this.app.look.dark ? '' : ` · ${s.credit}`;
+    $('#credit').innerHTML = `© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · <a href="https://globalenergymonitor.org" target="_blank" rel="noopener">Global Energy Monitor</a> (CC BY 4.0) · Natural Earth · NASA · AWS Terrain Tiles${near}`;
   }
 
   // ---- sheet
@@ -196,7 +208,7 @@ export class UI {
   }
   private menu(): Card {
     const a = this.app, it = (p: string, i: string, t: string, s: string, f?: () => void) => h('button', { onclick: f ?? (() => a.open(p)) }, icon(i), h('span', null, t, h('small', null, s)), h('em'));
-    return { kind: 'القائمة', title: 'استكشف', body: [h('div.list', null, it('iraq', 'iraq', 'ملف العراق', 'الاحتياطي والحقول وخطوط التصدير'), it('companies', 'building', 'الشركات', 'من يملك ويشغّل'), it('compare', 'compare', 'مقارنة', 'بلدان وجهًا لوجه'), it('layers', 'layers', 'الطبقات', 'كهرباء ومياه وموانئ وطرق'), it('', 'tour', 'جولة سريعة', 'ست محطات في دقيقة', () => { a.close(); this.tour(); }), it('poster', 'poster', 'ملصق', 'صورة جاهزة للنشر'), it('saved', 'save', 'محفوظاتك', 'على هذا الجهاز فقط'), it('about', 'info', 'الأرقام والمصادر', 'من أين جاءت البيانات'))] };
+    return { kind: 'القائمة', title: 'استكشف', body: [h('div.list', null, it('iraq', 'iraq', 'ملف العراق', 'الاحتياطي والحقول وخطوط التصدير'), it('companies', 'building', 'الشركات', 'من يملك ويشغّل'), it('compare', 'compare', 'مقارنة', 'بلدان وجهًا لوجه'), it('', 'dark', a.look.dark ? 'خريطة الأرض' : 'خريطة سوداء', a.look.dark ? 'التضاريس وضوء الشمس' : 'الخطوط أوضح، وبيانات أقل', () => { a.close(); this.dark(!a.look.dark); }), it('layers', 'layers', 'الطبقات', 'كهرباء ومياه وموانئ وطرق'), it('', 'tour', 'جولة سريعة', 'ست محطات في دقيقة', () => { a.close(); this.tour(); }), it('poster', 'poster', 'ملصق', 'صورة جاهزة للنشر'), it('saved', 'save', 'محفوظاتك', 'على هذا الجهاز فقط'), it('about', 'info', 'الأرقام والمصادر', 'من أين جاءت البيانات'))] };
   }
   /** the parts of the lens column that do not fit above the map on a phone */
   private lensSheet(): Card {
@@ -220,7 +232,7 @@ export class UI {
     document.querySelector('.story')?.remove(); document.body.classList.toggle('touring', !!this.app.tour);
     const t = this.app.tour; if (!t) { this.layout(); return; }
     const S = this.stops(), s = S[t.i];
-    document.body.append(h('section.story', { 'aria-live': 'polite' }, h('h2', null, s.t), h('p', null, s.p), h('div.go', null, h('button.x', { 'aria-label': 'السابق', onclick: () => this.goStop(Math.max(0, t.i - 1)), style: { transform: 'scaleX(1)' } }, icon('back')), h('button.x', { 'aria-label': 'التالي', onclick: () => (t.i < S.length - 1 ? this.goStop(t.i + 1) : this.app.stopTour()), style: { transform: 'scaleX(-1)' } }, icon('back')), h('button.x', { 'aria-label': 'أنهِ الجولة', onclick: () => this.app.stopTour() }, icon('close'))), h('div.line', null, h('i', { style: { '--v': `${((t.i + 1) / S.length) * 100}%` } }))));
+    document.body.append(h('section.story', { 'aria-live': 'polite' }, h('h2', null, s.t), h('p', null, s.p), h('div.go', null, h('button.x', { 'aria-label': 'السابق', onclick: () => this.goStop(Math.max(0, t.i - 1)), style: { transform: 'scaleX(1)' } }, icon('back')), h('button.x', { 'aria-label': 'التالي', onclick: () => (t.i < S.length - 1 ? this.goStop(t.i + 1) : this.app.stopTour()), style: { transform: 'scaleX(-1)' } }, icon('back')), h('button.x', { 'aria-label': 'أنهِ الجولة', onclick: () => this.app.stopTour(true) }, icon('close'))), h('div.line', null, h('i', { style: { '--v': `${((t.i + 1) / S.length) * 100}%` } }))));
     this.layout();
   }
   private stops() {
@@ -234,9 +246,11 @@ export class UI {
       { t: 'جرّب بنفسك', p: 'حرّك الشمس، واضغط أي خط، ثم حلّق على طوله.', go: () => { a.setLens('net', false); a.scene.setHour(16.6); cam.flyTo({ lon: 46.6, lat: 31.6, range: 2350 * small, tilt: 0.62, heading: 0 }); } },
     ];
   }
-  tour() { this.app.close(); this.goStop(0); }
+  tour() { this.app.startTour(); this.goStop(0); }
   private goStop(i: number) {
-    const a = this.app, S = this.stops(); a.tour = null; S[i].go();
+    const a = this.app, S = this.stops();
+    if (a.tour) clearTimeout(a.tour.timer);   // or the stop being left would still move the tour on
+    a.tour = null; S[i].go();
     a.tour = { i, timer: window.setTimeout(() => (i < S.length - 1 ? this.goStop(i + 1) : a.stopTour()), 10500) }; this.story();
   }
 
@@ -262,9 +276,11 @@ export class UI {
     addEventListener('keydown', (e) => {
       if ((e.target as Element).matches('input,select,textarea')) return;
       if (e.key === '/') { e.preventDefault(); $<HTMLInputElement>('.find input').focus(); }
-      if (e.key === 'Escape') this.app.tour ? this.app.stopTour() : this.app.close();
+      if (e.key === 'Escape') this.app.back();
     });
   }
+  /** once the page has restored its address */
+  steps() { backSteps(this.app); }
   /** tells the camera and the labels which part of the screen is free */
   layout() {
     const a = this.app, cam = a.scene.cam, ph = a.phone(), sheet = $('#sheet'), open = !sheet.hidden, W = innerWidth, H = innerHeight;

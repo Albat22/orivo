@@ -39,7 +39,7 @@ function layers(app: App): Card {
     if (g === 'oil') out.push(sw('الحقول والمصافي والمنشآت', app.fac, () => app.setFac(!app.fac)), sw('الآبار (تظهر عند الاقتراب)', app.wells, () => app.setWells(!app.wells)));
     for (const k in SECTIONS) { const s = SECTIONS[k]; if (s.group !== g) continue; const on = app.secs.has(k); out.push(sw(s.ar, on, () => app.toggleSec(k)), on && s.cls.length > 1 && h('div.sub', null, s.cls.map((c) => h('span', null, h('i', { style: { '--c': c.c } }), c.ar)))); }
   }
-  return { kind: 'الطبقات', title: 'ماذا يظهر على الخريطة', body: [h('p', null, 'طبقات الكهرباء والمياه والبحر والنقل تغطي العراق والخليج وجواره فقط.'), out] };
+  return { kind: 'الطبقات', title: 'ماذا يظهر على الخريطة', body: [sw('خريطة سوداء، الخطوط فيها أوضح', app.look.dark, () => { app.setDark(!app.look.dark); keepDark(app.look.dark); }), h('p', { style: { 'margin-top': '14px' } }, 'طبقات الكهرباء والمياه والبحر والنقل تغطي العراق والخليج وجواره فقط.'), out] };
 }
 
 function compare(app: App, a: string): Card {
@@ -67,7 +67,7 @@ function about(app: App): Card {
       h('p.note', null, 'البيانات ناقصة بطبيعتها: تأتي من مصادر مفتوحة قد يفوتها خط أو يتأخر تحديثها. لا تعتمد عليها في الحفر أو الملاحة أو قرارات السلامة.'),
       h('h3', null, 'دقة المسارات'), h('dl', null, ([['accurate', 'مسار دقيق'], ['approx', 'مسار تقريبي'], ['schematic', 'خط بين نقطتين']] as const).map(([k, t]) => [h('dt', null, t), h('dd', null, `${num(km(s.by_route_quality_km[k]))} كم`)])),
       h('h3', null, 'المصادر والتراخيص'), h('dl', null, lic.map(([n, u, d, l]) => [h('dt', null, link(n, u)), h('dd', null, d, h('small', null, h('bdi', null, l)))])),
-      h('h3', null, 'التحكم'), h('dl', null, [['اسحب', 'تحريك الخريطة'], ['عجلة أو إصبعان', 'تقريب وإبعاد'], ['زر أيمن أو Shift + سحب', 'تدوير وإمالة'], ['إصبعان لأعلى وأسفل', 'إمالة على الهاتف'], ['/', 'البحث'], ['Esc', 'إغلاق اللوحة']].map(([a, b]) => [h('dt', null, a), h('dd', null, b)])),
+      h('h3', null, 'التحكم'), h('dl', null, [['اسحب', 'تحريك الخريطة'], ['عجلة أو إصبعان', 'تقريب وإبعاد'], ['زر أيمن أو Shift + سحب', 'تدوير وإمالة'], ['إصبعان لأعلى وأسفل', 'إمالة على الهاتف'], ['/', 'البحث'], ['Esc أو زر الرجوع', 'خطوة إلى الوراء']].map(([a, b]) => [h('dt', null, a), h('dd', null, b)])),
       h('p.fine', null, `بُنيت البيانات في ${s.generated_utc.slice(0, 10)}.`),
     ],
   };
@@ -75,6 +75,8 @@ function about(app: App): Card {
 
 export const savedList = (): { t: string; h: string }[] => { try { return JSON.parse(localStorage.getItem('orivo.saved') ?? '[]'); } catch { return []; } };
 export const setSaved = (l: { t: string; h: string }[]) => { try { localStorage.setItem('orivo.saved', JSON.stringify(l.slice(0, 60))); return true; } catch { return false; } };
+export const keepDark = (on: boolean) => { try { on ? localStorage.setItem('orivo.dark', '1') : localStorage.removeItem('orivo.dark'); } catch { /* private window: the choice lasts for this visit */ } };
+export const keptDark = () => { try { return localStorage.getItem('orivo.dark') === '1'; } catch { return false; } };
 function saved(app: App): Card {
   const l = savedList();
   return {

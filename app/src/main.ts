@@ -4,6 +4,7 @@ import { Store } from './store';
 import { Atlas } from './atlas';
 import { App, HOME } from './app';
 import { UI } from './ui/ui';
+import { keptDark } from './ui/panels';
 import { progress } from './core/pack';
 import { $ } from './ui/dom';
 
@@ -22,11 +23,15 @@ async function boot() {
   await atlas.base();
   const ui = new UI(app);
   app.apply();
+  if (keptDark() || /[#&]m=dark(&|$)/.test(location.hash)) app.setDark(true, true);
   (window as any).ORIVO = { scene, store, atlas, app, ui };
   bar.style.setProperty('--v', '100%');
 
-  const linked = /[#&]v=/.test(location.hash) && (await app.restore(location.hash)), small = app.phone() ? 1.35 : 1, quiet = cam.reduced || linked;
+  // a link opens what its sender saw; coming back to one's own page (reload, Back) does not walk into a lens by itself
+  const nav = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+  const linked = /[#&]v=/.test(location.hash) && (await app.restore(location.hash, nav === 'reload' || nav === 'back_forward')), small = app.phone() ? 1.35 : 1, quiet = cam.reduced || linked;
   const done = () => { atlas.revealFrom(0, 90, 1e9); document.body.classList.remove('booting'); ui.layout(); intro.classList.add('gone'); setTimeout(() => intro.remove(), 1200); };
+  ui.steps();
   if (quiet) { if (!linked) cam.set({ ...HOME, range: HOME.range * small }); scene.start(); done(); }
   else {
     // night over the globe, then the sun comes up as the view drops to Basra and the network draws itself from there

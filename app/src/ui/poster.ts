@@ -9,10 +9,10 @@ export async function poster(app: App): Promise<Card> {
   const W = 1080, H = 1350, box = h('div'), sel = app.sel;
   void sel;
   const make = async () => {
-    const map = await app.scene.still2d(W / 2, H / 2, 2), c = document.createElement('canvas'), x = c.getContext('2d')!;
+    const ink = app.look.dark ? '0,0,0' : '4,18,22', map = await app.scene.still2d(W / 2, H / 2, 2), c = document.createElement('canvas'), x = c.getContext('2d')!;
     c.width = W; c.height = H; x.drawImage(map, 0, 0, W, H);
-    let g = x.createLinearGradient(0, 0, 0, 430); g.addColorStop(0, 'rgba(4,18,22,.92)'); g.addColorStop(1, 'rgba(4,18,22,0)'); x.fillStyle = g; x.fillRect(0, 0, W, 430);
-    g = x.createLinearGradient(0, H - 330, 0, H); g.addColorStop(0, 'rgba(4,18,22,0)'); g.addColorStop(0.75, 'rgba(4,18,22,.92)'); x.fillStyle = g; x.fillRect(0, H - 330, W, 330);
+    let g = x.createLinearGradient(0, 0, 0, 430); g.addColorStop(0, `rgba(${ink},.92)`); g.addColorStop(1, `rgba(${ink},0)`); x.fillStyle = g; x.fillRect(0, 0, W, 430);
+    g = x.createLinearGradient(0, H - 330, 0, H); g.addColorStop(0, `rgba(${ink},0)`); g.addColorStop(0.75, `rgba(${ink},.92)`); x.fillStyle = g; x.fillRect(0, H - 330, W, 330);
     x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#f4efe4';
     const [t, s] = headline(app), K = "'Reem Kufi Variable'", R = "'Readex Pro Variable'";
     let size = 88; do { x.font = `500 ${size}px ${K}`; size -= 4; } while (x.measureText(t).width > W - 130 && size > 44);
@@ -21,7 +21,7 @@ export async function poster(app: App): Promise<Card> {
     const T = app.totals(); let X = W - 64;
     if (app.lens !== 'flares') ['نفط', 'غاز', 'مكثفات'].forEach((n, i) => { if (!app.look.subs[i] || !T.sub[i]) return; x.fillStyle = rgb(SUBC[i]); x.fillRect(X - 44, H - 140, 44, 8); x.fillStyle = '#f4efe4'; x.font = `400 27px ${R}`; const l = `${n} ${num(T.sub[i])} كم`; x.fillText(l, X - 58, H - 126); X -= 58 + x.measureText(l).width + 44; });
     x.font = `600 46px ${K}`; x.fillStyle = '#f4efe4'; x.fillText('أوريفو', W - 64, H - 50);
-    x.font = `300 19px ${R}`; x.fillStyle = '#a9b8b6'; x.direction = 'ltr'; x.textAlign = 'left'; x.fillText('© OpenStreetMap contributors · Global Energy Monitor · NASA' + (app.scene.terrain.stream.source.id === 'eox' ? ' · EOX' : '') + (app.lens === 'flares' ? ' · World Bank' : ''), 64, H - 54);
+    x.font = `300 19px ${R}`; x.fillStyle = '#a9b8b6'; x.direction = 'ltr'; x.textAlign = 'left'; x.fillText('© OpenStreetMap contributors · Global Energy Monitor · NASA' + (app.scene.terrain.stream.source.id === 'eox' && !app.look.dark ? ' · EOX' : '') + (app.lens === 'flares' ? ' · World Bank' : ''), 64, H - 54);
     const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/png')), url = URL.createObjectURL(blob), file = new File([blob], 'orivo.png', { type: 'image/png' });
     const share = navigator.canShare?.({ files: [file] });
     box.replaceChildren(h('img.poster', { src: url, alt: `ملصق: ${t}` }), h('div.acts', null, share && h('button.main', { onclick: () => navigator.share({ files: [file] }).catch(() => {}) }, icon('share', 18), 'شارك الصورة'), h('a', { href: url, download: 'orivo.png', class: 'dl' }, h('button', { class: share ? '' : 'main' }, 'نزّل الصورة')), h('button', { onclick: () => { box.replaceChildren(h('p', null, 'أرسم من جديد…')); make(); } }, 'أعد الرسم')));

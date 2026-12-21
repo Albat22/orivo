@@ -32,13 +32,14 @@ void main(){
   vec4 c = at(P.xy, h, up, rel), o = at(end ? aP1.xy : aP2.xy, h, tu, tr);
   if (c.w < .02 || o.w < .02) return;
   vec2 a = scr(c), b = scr(o), t = end ? a - b : b - a; float L = length(t); if (L < 1e-5) t = vec2(1., 0.); else t /= L;
+  float w = vB.r * 8. * uWidth, halo = w * 2.6 + 3.;
+  vHalf = w * .5; float ext = max(vHalf + 1.5, halo);
+  // corners are mitred, but only as far as both segments are long enough: on tiny ones the mitre would stick out as a thorn
   vec2 n = vec2(-t.y, t.x); float mit = 1.;
   if (hasQ) { vec3 qu, qr; vec4 q = at(Q.xy, h, qu, qr); if (q.w > .02) { vec2 k = scr(q), t2 = end ? k - a : a - k; float l2 = length(t2);
-    if (l2 > .05) { t2 /= l2; vec2 m = n + vec2(-t2.y, t2.x); float ml = length(m); if (ml > .5) { m /= ml; mit = 1. / max(dot(m, n), .5); n = m; } } } }
+    if (l2 > .05) { t2 /= l2; vec2 m = n + vec2(-t2.y, t2.x); float ml = length(m); if (ml > .5) { m /= ml; float c = max(dot(m, n), .5), k = clamp(min(L, l2) * c / (ext * sqrt(max(1. - c * c, 1e-6))), 0., 1.); m = normalize(mix(n, m, k)); mit = 1. / max(dot(m, n), .5); n = m; } } } }
   float facing = dot(up, normalize(-rel));
   vFade = smoothstep(.0, .09, facing);
-  float w = vB.r * 8. * uWidth, halo = w * 2.6 + 3.;
-  vHalf = w * .5; float ext = max(vHalf + 1.5, halo) ;
   a += n * aQ.x * ext * mit; vX = aQ.x * ext;
   c.xy = a / uView * c.w; gl_Position = c;
   vS = P.z * (dir > 1.5 ? -1. : 1.); vKmPx = d0 / uPx;
@@ -63,7 +64,7 @@ void main(){
   float fl = vB.b * uFlow, u = log2(vKmPx * 150.), l = floor(u), p0 = fract(vS / exp2(l) - uTime * .22), p1 = fract(vS / exp2(l + 1.) - uTime * .11);
   float pulse = mix(pow(p0, 16.), pow(p1, 16.), smoothstep(.3, .7, fract(u))) * fl;
   float front = exp(-max(vFront, 0.) / 90.) * step(0., vFront);
-  float glow = exp(-pow(x / (vHalf * 1.9 + 1.2), 2.)) * uGlow * on * mix(.3, 1., uNight);
+  float glow = exp(-pow(x / (vHalf * 1.9 + 1.2), 2.)) * uGlow * on * mix(mix(.3, 1., uNight), .62, uDark);
   float edge = (1. - smoothstep(vHalf + .1, vHalf + 1.7, x)) * mix(1., .45, uNight) * .62 * on * uEdge;
   vec3 rgb = mix(c, vec3(1., .97, .9), clamp(pulse * .6 + front, 0., 1.)) * core * on;
   float ca = core * on * a;

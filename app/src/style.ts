@@ -15,6 +15,7 @@ export interface Look {
   subs: boolean[]; life: boolean[]; colorBy: ColorBy; country: string | null; only: Set<number> | null;
   /** 0..1, how strongly pipelines show under the current lens */ dim: number;
   year: number | null; future: boolean; hot: number;
+  /** on the black map nothing has to give way to the ground: planned and idle lines may be as plain as the rest */ dark: boolean;
 }
 const HUES: RGB[] = Array.from({ length: 24 }, (_, i) => { const h = (i * 137.5) % 360, f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.64 - 0.34 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; });
 
@@ -39,7 +40,7 @@ export function restyle(s: Store, sets: LineSet[], k: Look) {
   const p = s.pipes, ci = k.country ? p.cc.indexOf(k.country) : -1;
   for (let i = 0; i < p.km.length; i++) {
     const l = +p.l[i], on = visible(s, i, k), ghost = (k.future && k.subs[+p.s[i]] && l === 0) || (k.only && k.subs[+p.s[i]] && k.life[l]);
-    let a = on ? [1, 0.95, 0.8, 0.6, 0.42][l] * (p.q[i] === '2' ? 0.8 : 1) : ghost ? 0.13 : 0, w = 0.45 + (p.w[i] / 100) * 1.05;
+    let a = on ? (k.dark ? [1, 1, 0.92, 0.78, 0.62] : [1, 0.95, 0.8, 0.6, 0.42])[l] * (p.q[i] === '2' ? 0.8 : 1) : ghost ? 0.13 : 0, w = 0.45 + (p.w[i] / 100) * 1.05;
     if (on && ci >= 0 && !p.c[i].includes(ci)) a *= 0.16;
     if (on && k.year !== null) { const age = k.year - p.y[i]; if (age < 3) w *= 1.7 - age * 0.2; }
     if (k.only && on) w *= 1.5;

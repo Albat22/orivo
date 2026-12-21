@@ -30,14 +30,15 @@ void main(){
   vRel = geoRel(d, s0, c0, E, Nn, U, iC.xyz, h, vUp);
   gl_Position = uVP * vec4(vRel, 1.);
   vF = f; vT = iT.xyz; vLL = deg;
+  vScat = vec3(0.); vTrans = vec3(1.); if (uDark >= 1.) return;
   float dist = length(vRel); vec3 dir = vRel / dist, o = uEye / R; vec2 q = shell(o, dir, AT);
   vScat = scatter(o, dir, max(q.x, 0.), min(dist / R, max(q.y, 0.)), uSun, 5, vTrans);
 }`;
 const FS = `
 ${COMMON}${ATMO}
 in vec2 vF; flat in vec3 vT; in vec3 vRel, vUp, vScat, vTrans; in vec2 vLL; out vec4 o;
-uniform sampler2DArray uCol, uGeo; uniform sampler2D uColSlots, uGeoSlots, uDemW, uDemG, uDayW, uDayG, uLitW, uLitG;
-uniform float uCS, uCL, uCMin, uCMax, uGS, uGL, uGeoMin, uGeoMax, uHasDay, uHasLit, uHaze, uBias, uHasG, uEox;
+uniform sampler2DArray uCol, uGeo; uniform sampler2D uColSlots, uGeoSlots, uDemW, uDemG, uDayW, uDayG, uLitW, uLitG, uLandW, uLandG;
+uniform float uCS, uCL, uCMin, uCMax, uGS, uGL, uGeoMin, uGeoMax, uHasDay, uHasLit, uHaze, uBias, uHasG, uEox, uHasLand; uniform vec2 uShore;
 vec3 lin(vec3 c){ return c * c * (.69 * c + .31); }
 // the Sentinel-2 mosaic is far brighter than Blue Marble and its red clips in the desert: rebuild red from green, then match the curves
 vec3 eox(vec3 c){ float k = smoothstep(.82, 1., c.r); c.b = min(c.b, mix(2., c.g * .8, k)); c.r = mix(c.r, min(c.g * 1.2, 1.12), k * .75); return c * mix(vec3(.92, .92, .76), vec3(.67, .655, .71), c); }
@@ -63,29 +64,44 @@ void main(){
   vec3 day = mix(texture(uDayW, uw).rgb, texture(uDayG, ug).rgb, gu * uHasG); float base = 1.;
   vec2 s2 = mix(sdec(texture(uDemW, vec2((uw.x * 1440. + .5) / 1441., (uw.y * 720. + .5) / 721.)).rg), sdec(texture(uDemG, vec2((ug.x * 625. + .5) / 626., (ug.y * 400. + .5) / 401.)).rg), gu);
   if (vT.z >= 0.) {
-    vec4 c = clip(uCol, uColSlots, uCS, uCL, uCMin, uCMax, lod, uEox); day = c.rgb + day * (1. - c.a); base = 1. - c.a;
+    if (uDark < 1.) { vec4 c = clip(uCol, uColSlots, uCS, uCL, uCMin, uCMax, lod, uEox); day = c.rgb + day * (1. - c.a); base = 1. - c.a; }
     vec4 e = clip(uGeo, uGeoSlots, uGS, uGL, uGeoMin, uGeoMax, lod - .6, 99.); s2 = (e.a > 0. ? sdec(e.rg / e.a) * e.a : vec2(0.)) + s2 * (1. - e.a);
   }
   vec3 U = normalize(vUp), E = normalize(vec3(-U.y, U.x, 1e-6)), Nn = cross(U, E);
-  float mu = dot(U, uSun), water = smoothstep(.02, .1, day.b - day.r) * smoothstep(.02, 0., length(s2)) ;
+  float mu = dot(U, uSun), water = smoothstep(.02, .1, day.b - day.r) * smoothstep(.02, 0., length(s2));
+  vec3 n = normalize(U - (E * s2.x + Nn * s2.y) * uExag * .85), v = normalize(-vRel);
+  // the black map: relief under a printed map's north-west light, the sea a step darker, and nothing bright that is not data
+  vec3 black = vec3(0.);
+  if (uDark > 0.) {
+    float sea = smoothstep(0., .045, day.b - day.r), shore = 0.;
+    if (uHasLand > 0.) {                                 // distance to the coast, see tools/build_land.py
+      float dw = texture(uLandW, uw).r, dg = texture(uLandG, ug).r, in1 = min(a.x, a.y) > 0. ? 1. : 0., q = mix(dw, dg, in1) - .5;
+      vec2 fw = max(vec2(fwidth(dw), fwidth(dg)), 1e-5); float px = q / mix(fw.x, fw.y, in1);
+      sea = clamp(px + .5, 0., 1.); shore = (1. - smoothstep(.35, 1.35, abs(px))) * mix(uShore.x, uShore.y, in1);
+    }
+    vec3 L = normalize(U * .9 + (Nn - E) * .55); float k = dot(n, L) - dot(U, L), rim = 1. - max(dot(U, v), 0.);
+    vec3 land = vec3(.062, .066, .069) + vec3(.3, .32, .33) * max(k, 0.) + vec3(.085) * min(k, 0.);
+    black = mix(max(land, vec3(.016)), vec3(.006, .013, .02), sea) + vec3(.2, .27, .29) * shore;
+    black += vec3(.05, .1, .13) * pow(rim, 5.);
+    if (uDark >= 1.) { o = vec4(black, 1.); return; }
+  }
   day = lin(day);
   // grade: less yellow desert, deeper greens, petrol-coloured sea
   float lum = dot(day, vec3(.3, .55, .15)); day = mix(vec3(lum), day, 1.08) * vec3(.98, .9, .84); day *= .5 + .62 * smoothstep(.0, .62, lum);
   day = mix(day, vec3(.006, .034, .046) + lum * vec3(.1, .42, .45), water);
-  vec3 n = normalize(U - (E * s2.x + Nn * s2.y) * uExag * .85);
   float nl = dot(n, uSun), flatl = max(mu, 0.);
   vec3 sunc = sunTrans(0., mu) * smoothstep(-.06, .05, mu);
   float shade = max(nl, 0.) * mix(1., .55 + .45 * smoothstep(-.1, .3, nl - flatl + .1), .6);
   vec3 sky = vec3(.13, .2, .34) * smoothstep(-.26, .3, mu) * (.65 + .35 * dot(n, U));
   vec3 c = day * (sunc * shade * 2.5 + sky * 1.35);
-  vec3 v = normalize(-vRel), hv = normalize(v + uSun);
+  vec3 hv = normalize(v + uSun);
   c += water * sunc * (pow(max(dot(U, hv), 0.), 90.) * .55 + pow(max(dot(U, hv), 0.), 14.) * .05);
   float nt = smoothstep(.1, -.12, mu);
   c += nt * mix(vec3(dot(day, vec3(.3, .5, .2))), day, .35) * vec3(.045, .085, .15) * (.5 + 1.1 * max(dot(n, normalize(U + E * -.9 + Nn * .5)), 0.));
   float lit = mix(texture(uLitW, uw).r, texture(uLitG, ug).r, gu * uHasG) * uHasLit; lit *= lit;
   c += nt * lit * mix(vec3(1., .5, .16), vec3(1., .82, .55), lit) * 1.05;
   c = c * mix(vec3(1.), vTrans, uHaze) + vScat * uHaze * 9.;
-  o = vec4(tone(c), 1.);
+  o = vec4(mix(tone(c), black, uDark), 1.);
 }`;
 
 const SKY_VS = `out vec2 vP; void main(){ vP = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1.; gl_Position = vec4(vP, 1., 1.); }`;
@@ -96,15 +112,16 @@ float hash(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p
 void main(){
   vec3 d = normalize(uF + uR * (vP.x - uProj.z) / uProj.x + uUp * (vP.y - uProj.w) / uProj.y), e = uEye / R; vec3 c = vec3(0.);
   vec2 q = shell(e, d, AT), g = shell(e, d, 1.); vec3 tr = vec3(1.);
-  if (q.y > 0.) c = scatter(e, d, max(q.x, 0.), g.x > 0. && g.y > g.x ? g.x : q.y, uSun, 10, tr) * 9.;
+  if (q.y > 0. && uDark < 1.) c = scatter(e, d, max(q.x, 0.), g.x > 0. && g.y > g.x ? g.x : q.y, uSun, 10, tr) * 9.;
   // stars: one candidate per cell of a direction grid
   vec3 s = d * 130., id = floor(s); float r = hash(id); vec3 ctr = id + .3 + .4 * vec3(hash(id + 7.), hash(id + 13.), hash(id + 29.));
   float st = r > .965 ? smoothstep(.16, .0, length(s - ctr)) * pow((r - .965) / .035, 4.) : 0.;
   float band = exp(-pow(dot(d, normalize(vec3(.45, .3, .84))), 2.) * 22.);
-  c += tr * tr * (st * mix(vec3(1., .85, .7), vec3(.75, .87, 1.), hash(id + 3.)) * .9 + band * vec3(.006, .008, .013));
+  vec3 far = st * mix(vec3(1., .85, .7), vec3(.75, .87, 1.), hash(id + 3.)) * .9 + band * vec3(.006, .008, .013); c += tr * tr * far;
   float cs = dot(d, uSun);
   c += tr * (smoothstep(.99985, .99995, cs) * 30. + pow(max(cs, 0.), 900.) * .8 + pow(max(cs, 0.), 60.) * .05) * vec3(1., .86, .68);
-  o = vec4(tone(c), 1.);
+  float hgt = length(e + d * max(-dot(e, d), 0.)) - 1.;                             // how high above the ground the view ray passes
+  o = vec4(mix(tone(c), tone(far * .5) + vec3(.05, .11, .15) * exp(-max(hgt, 0.) * 90.), uDark), 1.);
 }`;
 
 interface Node { z: number; x: number; y: number; c: V3; rad: number; lon: number; lat: number; half: number; km: number }
@@ -208,7 +225,8 @@ export class Terrain {
       .f('uGS', this.geo.S).f('uGL', this.geo.L).f('uGeoMin', this.geo.minZ).f('uGeoMax', this.geo.maxZ);
   }
 
-  update(cam: Camera, dt: number, now: number, dpr: number) {
+  /** `imagery`: whether the picture of the ground is wanted. The black map only needs the relief */
+  update(cam: Camera, dt: number, now: number, dpr: number, imagery = true) {
     this.exag = 1.35 + 7.5 * smooth(Math.log(25), Math.log(9000), Math.log(cam.range));
     this.stream.drain(); this.color.update(dt); this.geo.update(dt);
     this.glow += (this.glowGoal - this.glow) * (1 - Math.exp(-dt * 3));
@@ -245,7 +263,7 @@ export class Terrain {
         }
       };
       const cw = Math.round(want + Math.log2(dpr) * 0.6), src = this.stream.source.maxZ;
-      push(wc, cw, this.color.minZ, src); push(wc, cw - 2, this.color.minZ, src);
+      if (imagery) { push(wc, cw, this.color.minZ, src); push(wc, cw - 2, this.color.minZ, src); }
       push(wg, cw - 1, this.geo.minZ, this.geo.maxZ); push(wg, cw - 3, this.geo.minZ, this.geo.maxZ);
     };
     visit(0, 0, 0);
@@ -265,7 +283,8 @@ export class Terrain {
     scene(p); this.bindHeights(p);
     p.tex('uCol', this.color.tex, gl.TEXTURE_2D_ARRAY).tex('uColSlots', this.color.slots)
       .tex('uDayW', img['day-world'] ?? this.black).tex('uDayG', img['day-gulf'] ?? this.black).tex('uLitW', img['night-world'] ?? this.black).tex('uLitG', img['night-gulf'] ?? this.black)
-      .f('uCS', this.color.S).f('uCL', this.color.L).f('uCMin', this.color.minZ).f('uCMax', this.color.maxZ).f('uHasLit', Math.sqrt(this.lit * this.glow)).f('uHasG', this.gulf).f('uHaze', haze).f('uEox', this.stream.source.id === 'eox' ? NEAR : 99).f('uBias', dpr > 1.5 ? -0.5 : 0);
+      .f('uCS', this.color.S).f('uCL', this.color.L).f('uCMin', this.color.minZ).f('uCMax', this.color.maxZ).f('uHasLit', Math.sqrt(this.lit * this.glow)).f('uHasG', this.gulf).tex('uLandW', img['land-world'] ?? this.black).tex('uLandG', img['land-gulf'] ?? this.black).f('uHasLand', img['land-world'] && img['land-gulf'] ? 1 : 0)
+      .v2('uShore', smooth(2000, 3200, cam.range), smooth(700, 1400, cam.range)).f('uHaze', haze).f('uEox', this.stream.source.id === 'eox' ? NEAR : 99).f('uBias', dpr > 1.5 ? -0.5 : 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.drawn * 10);
     gl.bindVertexArray(this.mesh);

@@ -3,7 +3,7 @@ import { R } from '../core/geo';
 export const COMMON = `
 #define PI 3.14159265358979
 const float R = ${R.toFixed(4)};
-uniform mat4 uVP; uniform vec3 uEye; uniform vec3 uSun; uniform float uExag, uTime, uNight;
+uniform mat4 uVP; uniform vec3 uEye; uniform vec3 uSun; uniform float uExag, uTime, uNight, uDark;
 `;
 
 /** Position relative to the eye of the point (d = dlon, dlat in radians) from an origin with frame E, N, U.

@@ -52,7 +52,7 @@ void main(){
   float disc = smoothstep(1., 1. - e * 1.5, r), rim = smoothstep(.86 - e, .86, r);
   float k = smoothstep(11., 15., vS); vec2 uv = (vec2(mod(vI, 4.), floor(vI / 4.)) + .5 + vec2(vQ.x, -vQ.y) * .62) / 4.;
   float ic = texture(uIcons, uv).a * k * step(r, .8);
-  vec3 dark = vec3(.03, .07, .085), c = mix(mix(vC.rgb, dark, k * (1. - rim)), vC.rgb, max(ic, rim));
+  vec3 dark = mix(vec3(.03, .07, .085), vec3(.03, .033, .035), uDark), c = mix(mix(vC.rgb, dark, k * (1. - rim)), vC.rgb, max(ic, rim));
   o = vec4(c, 1.) * disc * vC.a;
 }`;
 

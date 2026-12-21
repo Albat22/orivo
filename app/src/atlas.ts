@@ -29,7 +29,7 @@ export class Atlas {
   async base() {
     const p = await loadPack('lines0');
     this.borders = new LineSet(this.sc.lines, { n: p.n, xy: coords(p, p.scale[0]), f: p.k }, 5, 1.2);
-    this.borders.set(0, [240, 232, 212], 0.6, 1, 3); this.borders.set(4, [170, 210, 206], 0.32, 0.7);
+    this.setDark(false);
     this.borders.glow = 0; this.borders.flow = 0; this.borders.edge = 0.45;
     this.sc.under.push(this.borders);
     this.coarse = new LineSet(this.sc.lines, this.st.net as Paths, this.st.pipes.km.length, 1.5);
@@ -46,27 +46,39 @@ export class Atlas {
     const d = await loadPack('lines1');
     this.detail = new LineSet(this.sc.lines, { n: d.n, xy: coords(d, d.scale[0]), f: d.k }, 5, 1);
     this.detail.glow = 0; this.detail.flow = 0; this.detail.edge = 0; this.detail.alpha = 0;
-    this.detail.set(1, [220, 215, 200], 0.28, 0.7, 1); this.detail.set(2, [96, 160, 190], 0.5, 0.8); this.detail.set(3, [96, 160, 190], 0.5, 0.8); this.detail.set(0, [240, 232, 212], 0.7, 1.1, 3); this.detail.set(4, [170, 210, 206], 0.35, 0.7);
+    this.setDark(this.look.dark);
     this.sc.under.push(this.detail); await step();
     const b = await this.st.places(); T('places', () => this.buildPlaces(b));
+  }
+  /** 1: the coast as lines; 0: from far away the black map draws its shore itself, cleaner than thousands of tiny segments */
+  private shore = 1;
+  private coast(k: number) { const on = this.look?.dark; this.shore = k; this.borders?.set(4, on ? [126, 164, 176] : [170, 210, 206], on ? 0.6 * k : 0.32, on ? 0.85 : 0.7); }
+  /** the ground's own lines step back on the black map; rivers lose the blue that would pass for gas */
+  setDark(on: boolean) {
+    this.borders?.set(0, [240, 232, 212], on ? 0.46 : 0.6, 1, 3); this.coast(this.shore);
+    const d = this.detail; if (!d) return;
+    d.set(1, [220, 215, 200], on ? 0.2 : 0.28, 0.7, 1); for (const i of [2, 3]) on ? d.set(i, [92, 104, 108], 0.55, 0.7) : d.set(i, [96, 160, 190], 0.5, 0.8);
+    d.set(0, [240, 232, 212], on ? 0.55 : 0.7, 1.1, 3); d.set(4, on ? [126, 164, 176] : [170, 210, 206], on ? 0.6 : 0.35, on ? 0.85 : 0.7);
   }
   apply(k: Look) { this.look = k; restyle(this.st, this.fine ? [this.coarse, this.fine] : [this.coarse], k); }
 
   /** level of detail that depends on the distance; called every frame */
   tick() {
-    const r = this.sc.cam.range, near = !!this.fine && r < 1500, w = 0.72 + 0.75 * (1 - smooth(Math.log(60), Math.log(7000), Math.log(r)));
+    const r = this.sc.cam.range, near = !!this.fine && r < 1500; let w = 0.72 + 0.75 * (1 - smooth(Math.log(60), Math.log(7000), Math.log(r)));
+    w *= 1 + 0.25 * this.sc.dark;
     if (this.fine) this.fine.visible = near;
     this.coarse.visible = !near;
     for (const l of [this.coarse, this.fine]) if (l) { l.width = w; l.glow = 1 - 0.55 * smooth(2500, 12000, r); l.flow = r < 7000 ? 1 : 0; }
     this.borders.width = r > 8000 ? 0.8 : 1;
-    if (this.detail) { this.detail.alpha = 1 - smooth(800, 1500, r); this.borders.alpha = 1 - 0.75 * this.detail.alpha; }
+    if (this.detail) { this.detail.alpha = 1 - smooth(800, 1500, r); this.borders.alpha = 1 - (this.look.dark ? 0.3 : 0.75) * this.detail.alpha; }
+    const k = this.look.dark ? 1 - smooth(2000, 3200, r) : 1; if (k !== this.shore && (k % 1 === 0 || Math.abs(k - this.shore) > 0.04)) this.coast(k);
     for (const s of this.secs.values()) if (s.line) s.line.width = w;
   }
 
   // ---- labels
   private placeLabels() {
     const L: Label[] = [], g = this.st.geo;
-    for (const c of g.countries) if (!['ESB', 'WSB', 'USG', 'CNM'].includes(c.a3)) L.push({ t: c.ar, lon: c.at[0], lat: c.at[1], style: c.r <= 2 || ['IRQ', 'SAU', 'IRN', 'TUR'].includes(c.a3) ? 'country' : 'country2', pri: c.r + (c.a3 === 'IRQ' ? -2 : 0), max: c.r <= 2 ? 22000 : c.r <= 3 ? 9500 : c.r <= 4 ? 5200 : 2800, min: c.r <= 3 ? 700 : 260, hit: () => this.onPick({ t: 'country', id: c.a3 }) });
+    for (const c of g.countries) if (!['ESB', 'WSB', 'USG', 'CNM'].includes(c.a3)) L.push({ t: c.ar, lon: c.at[0], lat: c.at[1], style: c.r <= 2 || ['IRQ', 'SAU', 'IRN', 'TUR'].includes(c.a3) ? 'country' : 'country2', pri: c.r + (c.a3 === 'IRQ' ? -2 : 0), max: c.r <= 2 ? 22000 : c.r <= 3 ? 9500 : c.r <= 4 ? 5200 : 2800, min: c.r <= 3 ? 700 : 260, sel: { t: 'country', id: c.a3 } });
     const once = new Set<string>();
     for (const [t, , lon, lat, r] of g.seas) if (!once.has(t) && once.add(t)) L.push({ t, lon, lat, style: 'sea', pri: 3 + r, max: r ? 9000 / r : 20000, min: 500 });
     for (const [t, , lon, lat, r, cap] of g.places) L.push({ t, lon, lat, style: cap ? 'capital' : 'city', pri: 4 + r - (cap ? 1.5 : 0), max: cap ? 4600 : 3400 - r * 550, min: 0 });
@@ -103,13 +115,17 @@ export class Atlas {
   private facL: Label[] | null = null;
   private facLabels(cam: Camera): Label[] {
     const F = this.st.fac; if (!F || !this.fac?.goal || cam.range > 900) return [];
-    this.facL ??= Array.from(F.k, (k, i): Label => ({ t: F.n[i].length > 34 ? F.n[i].slice(0, 32) + '…' : F.n[i], lon: F.xy[i * 2], lat: F.xy[i * 2 + 1], style: 'site', pri: 6 - Math.min(3, F.a[i] / 60) + (+k > 4 ? 2 : 0), max: Math.min(900, 160 + F.a[i] * 6 + (F.p[i] ?? 0) * 3), hit: () => this.onPick({ t: 'fac', i }) }));
+    this.facL ??= Array.from(F.k, (k, i): Label => ({ t: F.n[i].length > 34 ? F.n[i].slice(0, 32) + '…' : F.n[i], lon: F.xy[i * 2], lat: F.xy[i * 2 + 1], style: 'site', pri: 6 - Math.min(3, F.a[i] / 60) + (+k > 4 ? 2 : 0), max: Math.min(900, 160 + F.a[i] * 6 + (F.p[i] ?? 0) * 3), sel: { t: 'fac', i } }));
     const d = (cam.range * 2) / 111 + 0.3, out: Label[] = [];
     for (const l of this.facL) if (l.t && l.max > cam.range && Math.abs(l.lat - cam.lat) < d && Math.abs(l.lon - cam.lon) < d * 1.3) { const dy = 15 * cam.kmPerPx / 111; out.push({ ...l, lat: l.lat - (cam.tilt < 1 ? dy : 0) * Math.cos(cam.heading) }); }
     return out;
   }
 
   // ---- point layers
+  private asked = new Map<string, number>();
+  /** the data, or null when the same layer was asked for something else while it was loading: a slow download must not bring back a layer that has been left */
+  private async latest<T>(layer: string, data: Promise<T>): Promise<T | null> { const n = this.forget(layer), d = await data; return this.asked.get(layer) === n ? d : null; }
+  private forget(layer: string) { const n = (this.asked.get(layer) ?? 0) + 1; this.asked.set(layer, n); return n; }
   private add(kind: Drawn['kind'], set: PointSet, goal: number, rate?: number): Drawn { const d: Drawn = { kind, set, alpha: 0, goal, rate }; this.sc.objects.push(d); const ord = { sym: 0, arc: 1, flame: 2, col: 3 }; this.sc.objects.sort((a, b) => ord[a.kind] - ord[b.kind]); return d; }
   private buildFac() {
     const F = this.st.fac!, n = F.k.length, d = new Float32Array(n * 6), c = new Uint8Array(n * 4);
@@ -123,16 +139,18 @@ export class Atlas {
   }
   setFac(on: boolean) { if (this.fac) this.fac.goal = on ? 1 : 0; }
   async setWells(on: boolean) {
+    this.forget('wells');
     if (!this.wells && on) {
-      const w = await this.st.wells(), d = new Float32Array(w.n * 6), c = new Uint8Array(w.n * 4);
+      const w = await this.latest('wells', this.st.wells()); if (!w) return;
+      const d = new Float32Array(w.n * 6), c = new Uint8Array(w.n * 4);
       for (let i = 0; i < w.n; i++) { d.set([w.xy[i * 2], w.xy[i * 2 + 1], 7, 0, 420, 0], i * 6); c.set([...(w.s[i] === 1 ? SUBC[1] : w.s[i] === 0 ? SUBC[0] : [220, 214, 200]), 230], i * 4); }
       this.wells = this.add('sym', this.sc.points.symbols(d, c), 1);
     }
     if (this.wells) this.wells.goal = on ? 1 : 0;
   }
   async setFlames(on: boolean, year = this.flareYear) {
-    if (!on && !this.flames) return;
-    const f = await this.st.loadFlares();
+    if (!on) { this.forget('flames'); if (this.flames) this.flames.goal = 0; return; }
+    const f = await this.latest('flames', this.st.loadFlares()); if (!f) return;
     if (!this.flames) { this.flareYear = -1; this.flames = this.add('flame', this.sc.points.flames(Float32Array.from(f.xy), new Float32Array(f.n)), 1); }
     if (year !== this.flareYear) {
       this.flareYear = year;
@@ -140,11 +158,11 @@ export class Atlas {
       for (let i = 0; i < f.n; i++) d.set([f.xy[i * 2] * D2R, f.xy[i * 2 + 1] * D2R, f.v[year * f.n + i], (i * 0.61803) % 1], i * 4);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.flames.set.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
     }
-    this.flames.goal = on ? 1 : 0;
+    this.flames.goal = 1;
   }
   async setColumns(on: boolean, subs: boolean[] = [true, true, true]) {
-    if (!on) { if (this.cols) this.cols.goal = 0; return; }
-    const p = await this.st.prod();
+    if (!on) { this.forget('cols'); if (this.cols) this.cols.goal = 0; return; }
+    const p = await this.latest('cols', this.st.prod()); if (!p) return;
     this.prodList = p.f;
     const key = subs.join();
     if (this.cols && (this.cols as any).key === key) { this.cols.goal = 1; return; }
@@ -168,9 +186,10 @@ export class Atlas {
   // ---- section layers
   async setSection(key: string, on: boolean) {
     const def = SECTIONS[key]; let s = this.secs.get(key);
+    this.forget(key);
     if (!s && on) {
-      const data = await this.st.section(def.file), items = data.layers[key].items, k = data.sc;
-      if (this.secs.has(key)) return;
+      const data = await this.latest(key, this.st.section(def.file)); if (!data) return;
+      const items = data.layers[key].items, k = data.sc;
       s = {};
       if (def.line) {
         const n: number[] = [], f: number[] = [], xy: number[] = [];
@@ -211,11 +230,13 @@ export class Atlas {
     return null;
   }
   async showCountry(a3: string | null) {
+    const n = this.forget('outline');
     if (this.outline) { this.sc.over.splice(this.sc.over.indexOf(this.outline), 1); this.outline.dispose(); this.outline = null; }
     if (!a3) return;
-    const r = await this.loadRings(), c = this.st.geo.countries.findIndex((x) => x.a3 === a3), n: number[] = [], xy: number[] = [];
-    for (let i = 0; i < r.n.length; i++) if (r.c[i] === c) { n.push(r.n[i] + 1); for (let j = 0; j <= r.n[i]; j++) { const q = (r.at[i] + (j % r.n[i])) * 2; xy.push(r.xy[q], r.xy[q + 1]); } }
-    this.outline = new LineSet(this.sc.lines, { n, xy: Float64Array.from(xy), f: n.map(() => 0) }, 1, 1);
+    const r = await this.loadRings(), c = this.st.geo.countries.findIndex((x) => x.a3 === a3), len: number[] = [], xy: number[] = [];
+    if (this.asked.get('outline') !== n) return;
+    for (let i = 0; i < r.n.length; i++) if (r.c[i] === c) { len.push(r.n[i] + 1); for (let j = 0; j <= r.n[i]; j++) { const q = (r.at[i] + (j % r.n[i])) * 2; xy.push(r.xy[q], r.xy[q + 1]); } }
+    this.outline = new LineSet(this.sc.lines, { n: len, xy: Float64Array.from(xy), f: len.map(() => 0) }, 1, 1);
     this.outline.set(0, [250, 240, 214], 0.95, 1.6); this.outline.flow = 0; this.outline.glow = 0.9;
     this.sc.over.unshift(this.outline);
   }
@@ -234,7 +255,6 @@ export class Atlas {
   }
 
   // ---- picking
-  onPick: (s: Sel) => void = () => {};
   private nearPt(xy: Float32Array, stride: number, x: number, y: number, px: number, ok: (i: number, d: number) => boolean): { i: number; d: number } | null {
     const cam = this.sc.cam, g = cam.pick(x, y); if (!g) return null;
     const deg = (cam.kmPerPx * px * 4) / 111 + 0.01, cl = Math.max(0.15, Math.cos(g[1] * D2R)); let best: any = null;
@@ -247,19 +267,20 @@ export class Atlas {
     }
     return best;
   }
-  at(x: number, y: number, touch: boolean): Sel | null {
-    const px = touch ? 22 : 13, pick = this.sc.labels.pick(x, y);
-    if (pick?.hit && pick.style !== 'country' && pick.style !== 'country2') { let r: Sel | null = null; const o = this.onPick; this.onPick = (s) => { r = s; }; pick.hit(); this.onPick = o; if (r) return r; }
+  /** what is under a point of the screen. `tight` is for taps while a card is open: only a direct hit counts, so a tap beside something closes the card instead of opening the neighbour */
+  at(x: number, y: number, touch: boolean, tight = false): Sel | null {
+    const px = (touch ? 22 : 13) * (tight ? 0.6 : 1), pick = this.sc.labels.pick(x, y);
+    if (pick?.sel && pick.sel.t !== 'country') return pick.sel;
     if (this.cols?.goal) { const c = this.pickColumn(x, y, px); if (c !== null) return { t: 'prod', i: c }; }
     if (this.fac?.goal) { const f = this.nearPt(this.facData, 6, x, y, px, (i, r) => this.facData[i * 6 + 4] > r); if (f) return { t: 'fac', i: f.i }; }
     if (this.flames?.goal && this.st.flares) { const F = this.st.flares, f = this.nearPt(F.xy as any, 2, x, y - 4, px, (i, r) => { const v = F.v[this.flareYear * F.n + i]; return v > 1 && (r < 3500 || v > 40); }); if (f) return { t: 'flare', i: f.i }; }
     for (const [key, s] of this.secs) if (s.pts?.goal && s.xy) { const f = this.nearPt(s.xy, 6, x, y, px, (i, r) => s.xy![i * 6 + 4] > r); if (f) return { t: 'sec', key, i: f.i }; }
-    const L = this.fine?.visible ? this.fine : this.coarse, a = L.pick(this.sc.cam, x, y, touch ? 18 : 8);
+    const L = this.fine?.visible ? this.fine : this.coarse, a = L.pick(this.sc.cam, x, y, (touch ? 18 : 8) * (tight ? 0.6 : 1));
     if (a) return { t: 'pipe', i: a.f };
     for (const [key, s] of this.secs) if (s.line?.visible) { const f = s.line.pick(this.sc.cam, x, y, touch ? 16 : 7); if (f) return { t: 'sec', key, i: f.f }; }
-    if (pick?.hit) { const g = this.st.geo.countries.find((c) => c.ar === pick.t); if (g) return { t: 'country', id: g.a3 }; }
+    if (pick?.sel) return pick.sel;
     const g = this.sc.cam.pick(x, y);
-    if (g && this.sc.cam.range > 500) { const c = this.countryAt(g[0], g[1]); if (c) return { t: 'country', id: c }; }
+    if (g && !tight && this.sc.cam.range > 500) { const c = this.countryAt(g[0], g[1]); if (c) return { t: 'country', id: c }; }
     return null;
   }
   private pickColumn(x: number, y: number, px: number): number | null {

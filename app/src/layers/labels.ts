@@ -1,7 +1,9 @@
 import { Program, buffer, vao, type GL } from '../core/gl';
+import type { Sel } from '../atlas';
 import type { Camera } from '../globe/camera';
 
-export interface Label { t: string; sub?: string; lon: number; lat: number; style: keyof typeof STYLES; pri: number; min?: number; max: number; hit?: () => void }
+/** `sel` is what the label stands for. It is data and not a callback: the map also asks what is under a pointer that merely passes by */
+export interface Label { t: string; sub?: string; lon: number; lat: number; style: keyof typeof STYLES; pri: number; min?: number; max: number; sel?: Sel }
 interface Style { font: string; size: number; color: string; dot?: 0 | 1 | 2; halo?: number; subSize?: number }
 const K = "'Reem Kufi Variable'", X = "'Readex Pro Variable'";
 export const STYLES = {
@@ -134,7 +136,7 @@ export class Labels {
     gl.bindVertexArray(this.va); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
   }
   pick(x: number, y: number): Label | null {
-    for (const v of this.live.values()) if (v.on && v.l.hit && x > v.r[0] && x < v.r[2] && y > v.r[1] && y < v.r[3]) return v.l;
+    for (const v of this.live.values()) if (v.on && v.l.sel && x > v.r[0] && x < v.r[2] && y > v.r[1] && y < v.r[3]) return v.l;
     return null;
   }
 }

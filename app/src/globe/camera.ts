@@ -19,6 +19,10 @@ export class Camera implements View {
   private vel = { lon: 0, lat: 0, head: 0, tilt: 0 };
   private flight: { t: number; dur: number; step: (k: number) => void; done: (ok: boolean) => void; ease: (k: number) => number } | null = null;
   follow: ((dt: number) => void) | null = null;
+  /** where the running flight ends; null when nothing is flying */
+  goal: View | null = null;
+  /** the same, for a flight that was cut short by the tap being handled now */
+  cut: View | null = null;
   onUser: () => void = () => {};
   onTap: (x: number, y: number, kind: string) => void = () => {};
   onHover: (x: number, y: number) => void = () => {};
@@ -43,7 +47,7 @@ export class Camera implements View {
       f.t += dt;
       const k = clamp(f.t / f.dur, 0, 1);
       f.step(f.ease(k));
-      if (k >= 1 && this.flight === f) { this.flight = null; this.goalRange = this.range; f.done(true); }
+      if (k >= 1 && this.flight === f) { this.flight = null; this.goal = null; this.goalRange = this.range; f.done(true); }
     } else if (this.follow) this.follow(dt);
     else {
       const v = this.vel, d = Math.exp(-dt * 4.2);
@@ -129,7 +133,7 @@ export class Camera implements View {
   }
 
   stop() {
-    if (this.flight) { const f = this.flight; this.flight = null; f.done(false); }
+    if (this.flight) { const f = this.flight; this.flight = null; this.goal = null; f.done(false); }
     this.follow = null; this.goalRange = 0; this.vel = { lon: 0, lat: 0, head: 0, tilt: 0 };
   }
   set(v: Partial<View>) { this.stop(); Object.assign(this, v); }
@@ -150,6 +154,7 @@ export class Camera implements View {
     }
     const turn = Math.max(Math.abs(dh), Math.abs(b.tilt - a.tilt));
     const dur = this.reduced ? 0.01 : (o.dur ?? clamp(Math.max(S * 0.95, turn * 1.3), 0.7, 6) / (o.speed ?? 1));
+    this.goal = b;
     return new Promise((done) => {
       this.flight = {
         t: 0, dur, done, ease: (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
@@ -177,22 +182,24 @@ export class Camera implements View {
       const [a, b] = [...this.pointers.values()];
       return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x), ay: a.y, by: b.y };
     };
+    // times are read from the events: on a busy phone the handlers run late, and a short tap must still count as a tap
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
       const p = local(e);
-      this.stop(); this.onUser();
+      this.cut = this.goal; this.stop(); this.onUser();
       this.pointers.set(e.pointerId, p);
-      last = { ...p, t: performance.now() };
+      last = { ...p, t: e.timeStamp };
       if (this.pointers.size === 1) { moved = 0; downAt = last.t; mode = e.button === 2 || e.ctrlKey || e.shiftKey ? 'turn' : 'pan'; grab = this.pick(p.x, p.y); }
       else if (this.pointers.size === 2) { mode = 'pinch'; pinch = { ...two(), range: this.range, heading: this.heading, tilt: this.tilt, kind: '' }; grab = this.pick(pinch.x, pinch.y); moved = 99; }
     });
     el.addEventListener('pointermove', (e) => {
       const p = local(e), q = this.pointers.get(e.pointerId);
       if (!q) { if (e.pointerType === 'mouse') this.onHover(p.x, p.y); return; }
-      const dx = p.x - q.x, dy = p.y - q.y, now = performance.now(), dt = Math.max(0.008, (now - last.t) / 1000);
+      const dx = p.x - q.x, dy = p.y - q.y, now = e.timeStamp, dt = Math.max(0.008, (now - last.t) / 1000);
       this.pointers.set(e.pointerId, p);
       moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 6) this.cut = null;
       if (mode === 'pan' && moved > 4) {
         const l0 = this.lon, b0 = this.lat;
         if (grab && this.pick(p.x, p.y)) this.drag(grab, p.x, p.y);
@@ -217,13 +224,14 @@ export class Camera implements View {
     });
     const end = (e: PointerEvent) => {
       if (!this.pointers.delete(e.pointerId)) return;
-      const now = performance.now(), p = local(e);
+      const now = e.timeStamp, p = local(e);
       if (now - last.t > 70) this.vel = { lon: 0, lat: 0, head: 0, tilt: 0 };
       if (e.type === 'pointerup' && mode === 'pan' && moved <= 6 && now - downAt < 450) {
         this.vel = { lon: 0, lat: 0, head: 0, tilt: 0 };
         if (now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) { this.zoomBy(0.42, p.x, p.y); lastTap.t = 0; }
         else { lastTap = { t: now, ...p }; this.onTap(p.x, p.y, e.pointerType); }
       }
+      this.cut = null;
       if (this.pointers.size === 1) { const r = [...this.pointers.values()][0]; mode = 'pan'; grab = this.pick(r.x, r.y); this.vel = { lon: 0, lat: 0, head: 0, tilt: 0 }; }
     };
     el.addEventListener('pointerup', end);

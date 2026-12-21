@@ -6,7 +6,7 @@ const { chromium } = await import('playwright').catch(() => createRequire('/')('
 
 const srv = await serve(), base = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const BASRA = '#v=47.6,30.6,2350,0.60,0.00';
+const BASRA = '#v=47.6,30.6,2350,0.60,0.00', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function open(hash = BASRA, opt = {}) {
   const ctx = opt.ctx ?? await browser.newContext({ viewport: { width: 1000, height: 640 }, ...opt }), p = await ctx.newPage(), bad = [];
   p.on('pageerror', (e) => bad.push(e.message));
@@ -61,6 +61,60 @@ const parts = {
     const { js, until } = await open('#v=47.82,30.5,38,0.75,0.4', { ctx });
     await until(() => ORIVO.scene.terrain.stream.pending === 0); await js(() => new Promise((r) => setTimeout(r, 4000)));
     const twice = [...n.values()].filter((v) => v > 1).length; assert.ok(n.size < 400 && twice <= 3, `${n.size} tiles, ${twice} asked for twice`); return `${n.size} tiles`;
+  },
+  async leave() {
+    // production, once left, stays left: every way in which it used to come back by itself
+    const START = '#v=47.600,30.600,900,0.60,0.00', slow = await browser.newContext({ viewport: { width: 1000, height: 640 }, serviceWorkers: 'block' });
+    await slow.route('**/data/prod.z', async (r) => { await new Promise((w) => setTimeout(w, 2500)); await r.continue(); });
+    const { p, ctx, bad, js, until } = await open(START, { ctx: slow }), at = () => js(() => { const { app, atlas, scene } = ORIVO, c = scene.cam; return [app.lens, atlas.cols?.goal ?? 0, !!app.sel, +c.lon.toFixed(1), Math.round(c.range), +c.tilt.toFixed(2)]; });
+    const rest = () => until(() => !ORIVO.scene.cam.goal), press = (l) => p.click(`#dock [data-l=${l}]`), first = ['net', 0, false, 47.6, 900, 0.6];
+    await press('prod'); await press('net'); await sleep(3200); await rest(); assert.deepEqual(await at(), first, 'left before the data came: the columns do not rise later');
+    await press('prod'); await rest(); await until(() => ORIVO.atlas.cols?.goal);
+    const name = () => { const N = new Set(ORIVO.atlas.notes.map((n) => n.t)); for (const v of ORIVO.scene.labels.live.values()) if (v.on && v.a > 0.6 && N.has(v.l.t)) { const x = (v.r[0] + v.r[2]) / 2, y = (v.r[1] + v.r[3]) / 2; if (document.elementFromPoint(x, y)?.tagName === 'CANVAS') return [x, y, v.l.t]; } return null; };
+    await until(name); const [x, y, t] = await js(name), inside = await at();
+    await p.mouse.move(x - 50, y + 40); await p.mouse.move(x, y, { steps: 3 }); await sleep(900); assert.deepEqual(await at(), inside, 'passing over a name opens nothing');
+    await p.mouse.click(x, y); await until((n) => document.querySelector('#sheet:not([hidden]) h2')?.textContent === n, t); await p.goBack(); await until(() => document.querySelector('#sheet').hidden); assert.deepEqual(await at(), inside, 'Back closes the card and stays in production');
+    await p.click('#lens .rank button:nth-child(1)'); await until(() => ORIVO.scene.cam.goal && !document.querySelector('#sheet').hidden); await js(() => document.querySelector('#sheet .x').click()); await rest(); assert.deepEqual(await at(), inside, 'a card closed on the way comes back');
+    await p.goBack(); await until(() => ORIVO.app.lens === 'net'); await rest(); assert.deepEqual(await at(), first, 'and the next Back leaves production');
+    await js(() => ORIVO.ui.tour()); await js(() => { for (let i = 0; i < 3; i++) document.querySelector('.story [aria-label="التالي"]').click(); }); assert.equal((await at())[0], 'prod');
+    await js(() => document.querySelector('.story [aria-label="أنهِ الجولة"]').click()); await rest(); await sleep(1500); assert.deepEqual([await js(() => ORIVO.app.tour), ...(await at())], [null, ...first], 'an ended tour stays ended');
+    await press('prod'); await rest(); await until(() => /l=prod/.test(location.hash)); await p.reload(); await until(() => window.ORIVO && !document.body.classList.contains('booting')); assert.equal((await at())[0], 'net', 'a reload does not walk into production');
+    assert.deepEqual(bad, []); await ctx.close();
+  },
+  async dark() {
+    // the black map: lines far clearer than on the picture of the ground, no imagery asked for, and the choice is kept
+    const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 }, serviceWorkers: 'block' }), asked = [];
+    ctx.on('request', (r) => { if (/gibs|eox/.test(r.url())) asked.push(r.url()); });
+    const { p, bad, js, until } = await open('#v=47.600,30.600,600,0.50,0.00', { ctx });
+    await until(() => ORIVO.ready);
+    // contrast of the middle of each working line with the same spot of ground without the line, as WCAG counts it
+    const contrast = () => js(async () => {
+      const { scene, atlas, store } = ORIVO, { cam, gl } = scene; scene.paused = true; scene.quality = 1; scene.resize();
+      for (let i = 0; i < 25; i++) { scene.frame(0.2, performance.now()); await new Promise((r) => setTimeout(r, 15)); }
+      const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, set = atlas.fine, P = set.pts, C = [], objects = scene.objects.splice(0);
+      const shot = () => { const a = new Uint8Array(W * H * 4); scene.frame(1e-4, performance.now()); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const on = shot(); set.alpha = 0; const off = shot(); set.alpha = 1; scene.objects.push(...objects);
+      const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), lum = (a, i) => 0.2126 * lin(a[i]) + 0.7152 * lin(a[i + 1]) + 0.0722 * lin(a[i + 2]) + 0.05, deg = 180 / Math.PI;
+      for (const ch of set.chunks) for (let i = ch.first * 4, e = (ch.first + ch.n) * 4; i < e; i += 4) {
+        const f = P[i + 3] >> 2; if (P[i + 2] < 0 || P[i + 6] <= P[i + 2] || P[i + 3] !== P[i + 7] || store.pipes.l[f] !== '0' || !set.isShown(f)) continue;
+        const x = ch.lon + ((P[i] + P[i + 4]) / 2) * deg, y = ch.lat + ((P[i + 1] + P[i + 5]) / 2) * deg; if (Math.abs(x - cam.lon) > 5 || Math.abs(y - cam.lat) > 5) continue;
+        const q = cam.project(x, y, cam.groundAt(x, y)); if (q[2] < 0 || q[0] < 4 || q[1] < 4 || q[0] > cam.w - 4 || q[1] > cam.h - 4) continue;
+        let best = 12, k = -1;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = ((H - 1 - Math.round(q[1] * scene.dpr) + dy) * W + Math.round(q[0] * scene.dpr) + dx) * 4, d = Math.abs(on[j] - off[j]) + Math.abs(on[j + 1] - off[j + 1]) + Math.abs(on[j + 2] - off[j + 2]); if (d > best) { best = d; k = j; } }
+        if (k >= 0) { const a = lum(on, k), g = lum(off, k); C.push(Math.max(a, g) / Math.min(a, g)); }
+      }
+      scene.paused = false; C.sort((a, b) => a - b); return [C.length, C[C.length >> 3], C[C.length >> 1]].map((v) => +v.toFixed(1));
+    });
+    const day = await contrast(), sun = () => js(() => getComputedStyle(document.querySelector('#dock .sun')).display !== 'none');
+    assert.equal(await sun(), true);
+    await p.click('#dark'); await until(() => ORIVO.scene.dark === 1 && /&m=dark/.test(location.hash)); await sleep(400); asked.length = 0;
+    const black = await contrast();
+    assert.ok(day[0] > 500 && black[0] > 500, 'enough lines to judge'); assert.ok(black[1] >= 7 && black[2] > day[2] * 3, `contrast ${day} by day, ${black} on black`);
+    assert.equal(await sun(), false, 'no sun to set'); assert.equal(asked.length, 0, 'no pictures of the ground');
+    await p.reload(); await until(() => window.ORIVO && !document.body.classList.contains('booting')); assert.equal(await js(() => ORIVO.scene.dark), 1, 'still black after a reload');
+    await p.click('#dark'); await until(() => ORIVO.scene.dark === 0 && !/m=dark/.test(location.hash)); assert.deepEqual([await sun(), await js(() => localStorage.getItem('orivo.dark'))], [true, null]);
+    const two = await open('#v=47.600,30.600,600,0.50,0.00&m=dark', { ctx }); assert.deepEqual(await two.js(() => [ORIVO.app.look.dark, localStorage.getItem('orivo.dark')]), [true, null], 'a shared link shows it without changing the choice');
+    assert.deepEqual([...bad, ...two.bad], []); await ctx.close(); return `contrast ${day[2]} → ${black[2]}`;
   },
   async phone() {
     const { p, bad, js, until } = await open(BASRA, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
