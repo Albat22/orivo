@@ -215,7 +215,7 @@ export class UI {
   toast(t: string) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(this.toastT); this.toastT = window.setTimeout(() => e.classList.remove('on'), 2600); }
 
   // ---- flight and tour
-  private flightBtn() { const b = document.querySelector('#sheet .acts .main'), f = this.app.flight; if (b && this.app.sel?.t === 'pipe') fill(b, icon(f && !f.paused ? 'pause' : 'fly', 18), !f ? 'حلّق على طول الخط' : f.paused ? (f.s >= f.path.km ? 'أعد التحليق' : 'أكمل التحليق') : 'أوقف التحليق'); }
+  private flightBtn() { const b = document.querySelector('#sheet .acts .main'), f = this.app.flight; if (b && this.app.sel?.t === 'pipe') fill(b, icon(f && !f.paused ? 'pause' : 'fly', 18), !f ? 'حلّق فوق الخط' : f.paused ? (f.s >= f.path.km ? 'أعد التحليق' : 'أكمل التحليق') : 'أوقف التحليق'); }
   private story() {
     document.querySelector('.story')?.remove(); document.body.classList.toggle('touring', !!this.app.tour);
     const t = this.app.tour; if (!t) { this.layout(); return; }

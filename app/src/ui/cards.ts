@@ -76,7 +76,7 @@ async function pipe(app: App, i: number): Promise<Card> {
   const y = P.y[i] || (g?.y ? parseInt(g.y) : 0);
   return {
     kind: [SUB_AR[P.s[i]], ' · ', LIFE_AR[life]], color: c, title: st.name(i), en: P.e[i],
-    acts: [w.km > 3 && h('button.main', { onclick: () => app.fly(i) }, icon('fly', 18), 'حلّق على طول الخط')],
+    acts: [w.km > 3 && h('button.main', { onclick: () => app.fly(i) }, icon('fly', 18), 'حلّق فوق الخط')],
     body: [
       h('div.lead', null, h('div', null, h('b', null, num(P.km[i])), 'كم على الخريطة'), y ? h('div', null, h('b', null, y), life === 0 ? 'سنة التشغيل' : 'السنة المعلنة') : null, g && capAr(g) ? h('div', null, h('b', null, capAr(g)![0]), capAr(g)![1]) : null),
       w.km > 3 && h('div.profile', { id: 'profile' }),
