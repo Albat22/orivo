@@ -3,6 +3,7 @@ import { L, lang, nm } from './core/lang';
 import { Atlas, spot, walk, type Sel } from './atlas';
 import type { Scene } from './scene';
 import { FKIND, type Store } from './store';
+import { REGIONS, regionIn, type RegionId } from './regions';
 import { SECTIONS } from './sections';
 import { visible, type ColorBy, type Look } from './style';
 import type { View } from './globe/camera';
@@ -13,7 +14,6 @@ export type LensId = 'net' | 'flares' | 'exports' | 'time' | 'prod' | 'next';
 export const LENSES: { id: LensId; ar: string; en: string }[] = [
   { id: 'net', ar: 'الشبكة', en: 'Network' }, { id: 'flares', ar: 'المشاعل', en: 'Flares' }, { id: 'exports', ar: 'الصادرات', en: 'Exports' }, { id: 'prod', ar: 'الإنتاج', en: 'Production' }, { id: 'time', ar: 'الزمن', en: 'Timeline' }, { id: 'next', ar: 'القادم', en: 'Upcoming' },
 ];
-export const HOME: View = { lon: 46.6, lat: 31.6, range: 2350, tilt: 0.62, heading: 0 };
 export interface Saved { t: string; h: string }
 /** what is on the map besides the lines: every kind of site by itself, wells, names, borders */
 export interface Show { kinds: boolean[]; wells: boolean; names: boolean; edges: boolean; lines: boolean }
@@ -34,6 +34,40 @@ export class App {
   private subs: ((what: string) => void)[] = []; private userHour: number | null = null; private restyleAt = 0;
   /** moves the app made by itself: where each began and where it goes. Leaving a lens, or closing a card on the way to it, undoes them */
   private trip: { from: View; to: View } | null = null; private lensTrip: { from: View; to: View } | null = null;
+  /** where the map rests: the whole region in view */
+  get homeView(): View { const v = REGIONS[this.store.region.id].view; return { ...v, range: v.range * (this.phone() ? 1.35 : 1) }; }
+  /** the country or the region the figures are about; null: the whole world */
+  get place() { return this.country ? this.store.country.get(this.country)! : this.store.whole; }
+  /** the region that is on its way */
+  coming: RegionId | null = null; private goes = 0;
+  /** loads another part of the world and shows it. `move`: the map goes there */
+  async setRegion(id: RegionId, move = true): Promise<boolean> {
+    const n = ++this.goes, st = this.store, still = () => n === this.goes;
+    if (id !== st.region.id) {
+      this.coming = id; this.emit('region');
+      const ok = await st.enter(id, still).catch(() => null);
+      if (!still()) return false;
+      this.coming = null; if (!ok) { this.emit('region'); this.emit('fail'); return false; }
+      const a = this.atlas; this.stopTour(); this.drop(); if (this.country && !st.holds(this.country)) { this.country = null; a.showCountry(null); }
+      a.swap(); this.apply(); a.setFac(true, this.kinds); this.drill(); this.subject(); this.notes();
+      this.emit('region'); this.emit('lens'); this.emit('sel');
+      a.rest(() => new Promise((r) => setTimeout(r, 30))).then(() => still() && this.emit('show')).catch(() => still() && this.emit('fail'));
+    } else if (this.coming) { this.coming = null; this.emit('region'); }
+    if (move) { if (this.country) this.setCountry(null); this.lensTrip = null; this.scene.cam.flyTo(this.homeView); }
+    return true;
+  }
+  /** the region something can be shown in, when it is not this one */
+  private away(s: Sel): RegionId | null {
+    const st = this.store, now = st.region.id; if (now === 'all') return null;
+    if (s.t === 'pipe') return st.has(s.i) ? null : 'all';
+    if (s.t === 'fac') return !st.fac || st.hasSite(s.i) ? null : 'all';
+    return s.t === 'iraq' && now !== 'irq' ? 'irq' : null;
+  }
+  /** what the lens is about, as far as it has to be drawn for the region */
+  private subject() {
+    const a = this.atlas, l = this.lens, lost = () => { if (this.lens === l) this.emit('fail'); }; this.store.wide = !!this.tourFrom;
+    a.setFlames(l === 'flares', this.flareYear).catch(lost); a.setColumns(l === 'prod', this.look.subs).catch(lost);
+  }
   phone = () => innerWidth <= 920 || innerHeight <= 560;
   /** a phone on its side: there the card stands beside the map, as on a desk */
   side = () => innerWidth >= 700 && innerHeight <= 560;
@@ -78,8 +112,7 @@ export class App {
     const a = this.atlas, cam = this.scene.cam, small = this.phone() ? 1.35 : 1;
     this.extra = BARE.kinds; this.extraWells = false; a.setFac(true, this.kinds); this.drill();
     this.scene.terrain.glowGoal = l === 'flares' ? 0.16 : 1;
-    const lost = () => { if (this.lens === l) this.emit('fail'); };
-    a.setArcs(l === 'exports'); a.setFlames(l === 'flares', this.flareYear).catch(lost); a.setColumns(l === 'prod', this.look.subs).catch(lost); this.notes();
+    a.setArcs(l === 'exports'); this.subject(); this.notes();
     // flares are a night subject; the light comes back when the lens is left
     if (l === 'flares' && was !== 'flares') { this.userHour = this.scene.hourGoal; if (this.scene.hourGoal > 5 && this.scene.hourGoal < 19.5) this.scene.setHour(21.2); }
     else if (was === 'flares' && l !== 'flares' && this.userHour !== null) { this.scene.setHour(this.userHour); this.userHour = null; }
@@ -91,8 +124,8 @@ export class App {
     if (l === 'exports') go(put ? t!.from : here, { lon: 74, lat: 22, range: 11500 * small, tilt: 0.32, heading: 0 });
     else if (l === 'prod') { const from = put ? t!.from : here; go(from, { ...from, tilt: 0.95, range: clamp(from.range, 1500, 3600) }); }
     else if (put) cam.flyTo(t!.from);
-    else if (was === 'exports' && !t) this.country ? this.focus(this.country) : cam.flyTo({ ...HOME, range: HOME.range * small });
-    else if (was === 'prod') cam.flyTo({ ...here, tilt: Math.min(here.tilt, t?.from.tilt ?? HOME.tilt) });
+    else if (was === 'exports' && !t) this.country ? this.focus(this.country) : cam.flyTo(this.homeView);
+    else if (was === 'prod') cam.flyTo({ ...here, tilt: Math.min(here.tilt, t?.from.tilt ?? this.homeView.tilt) });
   }
   /** the view the map rests at, or will once the card's own flight is undone */
   private get rest(): View { const cam = this.scene.cam, t = this.trip; return cam.goal ? (cam.goal === t?.to ? t.from : cam.goal) : cam.view; }
@@ -107,26 +140,29 @@ export class App {
     if (l === 'prod') st.prod().then((p) => {
       if (this.lens !== 'prod' || this.atlas.notes !== n || n.length) return;   // left meanwhile, or the names belong to an open section
       const S = this.look.subs, v = (f: any) => (S[0] ? f[2] : 0) + (S[1] ? f[3] : 0);
-      const top = p.f.map((f, i) => ({ f, i })).filter((x) => v(x.f) > 90000).sort((a, b) => v(b.f) - v(a.f)).slice(0, 260);
+      const top = p.f.map((f, i) => ({ f, i })).filter((x) => v(x.f) > (st.wide || !st.region.cc.size ? 90000 : 20000) && st.holds(x.f[4][0][2])).sort((a, b) => v(b.f) - v(a.f)).slice(0, 260);
       this.atlas.notes = top.map(({ f, i }, k) => ({ t: L(f[4][0][1] || f[4][0][0], f[4][0][0] || f[4][0][1]), lon: f[0], lat: f[1], style: 'site', pri: -5 + k * 0.05, max: k < 10 ? 9000 : k < 50 ? 4200 : 2200, sel: { t: 'prod', i } }));
     });
   }
 
   /** opens the card of something and, unless it was touched on the map, goes there. `keep`: the place itself was asked for (a search result), so closing the card does not call the camera back */
   select(s: Sel | null, fromMap = false, keep = false) {
+    const far = s && this.away(s); if (far) { this.setRegion(far, false).then((ok) => ok && !(s.t === 'pipe' && !this.store.has(s.i)) && this.select(s, fromMap, keep)); return; }
     this.stopTour();
     if (this.flight && !(s?.t === 'pipe' && s.i === this.flight.pipe)) this.stopFlight();
     // lines lit by name stay lit while one of them, or something beside them, is looked at. A company opened from the companies section keeps its own
     const k = this.look, own = s?.t === 'company' && tabOf(this.panel) ? this.store.crew?.linesOf(s.id) : null;
     if (own?.length) k.only = new Set(own); else if (!s || s.t === 'company' || s.t === 'iraq' || s.t === 'country' || (s.t === 'pipe' && !k.only?.has(s.i))) k.only = null;
     this.sel = s; this.panel = null; this.notes();
-    if (s?.t === 'country') this.setCountry(s.id, false);
+    if (s?.t === 'country' && this.store.holds(s.id)) this.setCountry(s.id, false);
     this.atlas.showShape(null);
     this.apply(); this.emit('sel');
     if (s && !fromMap) this.goto(s, () => keep || this.sel === s, !keep);
   }
   /** `move`: the map may go to what the panel is about. A link brings its own view */
-  open(p: string | null, move = true) { this.stopTour(); this.stopFlight(); this.sel = null; this.panel = p; this.look.only = null; this.atlas.showShape(null); this.notes(); this.apply(); this.emit('sel'); this.work(move); }
+  open(p: string | null, move = true) {
+    if (p && /^(iraq|work)/.test(p) && !this.store.holds('IRQ')) { this.setRegion('irq', false).then((ok) => ok && this.open(p, move)); return; }
+    this.stopTour(); this.stopFlight(); this.sel = null; this.panel = p; this.look.only = null; this.atlas.showShape(null); this.notes(); this.apply(); this.emit('sel'); this.work(move); }
   /** the tab of the companies section that was open last */
   tab: Tab = 'make';
   /** the companies section: the open tab lights its lines on the map and writes the names on them */
@@ -180,14 +216,14 @@ export class App {
     else if (s.t === 'iraq') {
       const it = st.content.iraq.items.find((x) => x.id === s.id)!;
       if (it.p?.length) this.fitAll(it.p, undo); else if (it.f?.length) st.loadFac().then((F) => still() && at(F.xy[it.f![0] * 2], F.xy[it.f![0] * 2 + 1], 90));
-    } else if (s.t === 'company') { const c = st.company(s.id)!, l = this.look.only ? [...this.look.only] : c.p?.length ? c.p : st.crew?.linesOf(s.id) ?? []; if (l.length) this.fitAll(l, undo); else if (c.hq) at(c.hq[0], c.hq[1], 400, 0.4); }
+    } else if (s.t === 'company') { const c = st.company(s.id)!, l = (this.look.only ? [...this.look.only] : c.p?.length ? c.p : st.crew?.linesOf(s.id) ?? []).filter((i) => st.has(i)); if (l.length) this.fitAll(l, undo); else if (c.hq) at(c.hq[0], c.hq[1], 400, 0.4); }
   }
   fitAll(ids: number[], undo = true) {
     const b: [number, number, number, number] = [180, 90, -180, -90];
     for (const i of ids) { const q = this.store.pipes.bb[i]; b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[2]); b[3] = Math.max(b[3], q[3]); }
     return this.fit(b, 0.45, undo);
   }
-  home() { this.close(); if (this.lens !== 'net') this.setLens('net', false); if (this.country) this.setCountry(null); this.scene.cam.flyTo({ ...HOME, range: HOME.range * (this.phone() ? 1.35 : 1) }); }
+  home() { this.close(); if (this.lens !== 'net') this.setLens('net', false); if (this.country) this.setCountry(null); this.scene.cam.flyTo(this.homeView); }
   setHour(h: number) { this.userHour = null; this.scene.setHour(h); }
   setFlareYear(i: number) { this.flareYear = i; if (this.lens === 'flares') this.atlas.setFlames(true, i); this.emit('lens'); }
   toggleSub(i: number) { const s = this.look.subs; s[i] = !s[i]; this.apply(); if (this.lens === 'prod') { this.atlas.setColumns(true, s); this.notes(); } this.emit('lens'); }
@@ -223,7 +259,7 @@ export class App {
     const ci = cc ? p.cc.indexOf(cc) : -1, sea = p.cc.indexOf('SEA'), open: Look = { ...k, lines: true, subs: [true, true, true], life: k.life };
     for (let i = 0; i < p.km.length; i++) {
       if (cc && !p.c[i].includes(ci)) continue;
-      const km = cc ? this.store.kmIn(i, cc) : p.km[i];
+      if (p.l[i] === '9') continue; const km = this.store.inside(i, cc);
       if (k.subs[+p.s[i]]) life[+p.l[i]] += km;
       if (visible(this.store, i, open)) { sub[+p.s[i]] += km; if (k.subs[+p.s[i]]) { n++; for (const c of p.c[i]) if (c !== sea) seen.add(c); } }
     }
@@ -244,18 +280,18 @@ export class App {
   fly(pipe: number) { if (this.flight) { this.flight.toggle(); return; } this.flight = new Flight(this, pipe); if (!this.flight.path.km) { this.flight = null; return; } this.flight.begin(); this.emit('flight'); }
   stopFlight() { if (!this.flight) return; this.flight = null; this.scene.cam.follow = null; this.emit('flight'); }
   tour: { i: number; timer: number } | null = null; private tourFrom: { view: View; hour: number } | null = null;
-  startTour() { this.close(); this.tourFrom = { view: this.rest, hour: this.scene.hourGoal }; this.apply(); }
+  startTour() { this.close(); this.tourFrom = { view: this.rest, hour: this.scene.hourGoal }; this.store.wide = true; this.apply(); }
   /** `undo` puts the map back as it was before the tour; without it (the map was touched) you stay where the tour brought you */
   stopTour(undo = false) {
     if (!this.tour) return;
     clearTimeout(this.tour.timer); this.tour = null; this.emit('tour');
-    const f = this.tourFrom; this.tourFrom = null; this.apply();
+    const f = this.tourFrom; this.tourFrom = null; if (this.store.wide) { this.subject(); this.notes(); } this.apply();
     if (undo && f) { this.setLens('net', false); this.scene.setHour(f.hour); this.scene.cam.flyTo(f.view); }
   }
 
   // ---- the address keeps the view, so any link opens what its sender saw
   hash() {
-    const c = this.scene.cam.view, q: string[] = [`v=${c.lon.toFixed(3)},${c.lat.toFixed(3)},${c.range.toFixed(c.range < 50 ? 1 : 0)},${c.tilt.toFixed(2)},${c.heading.toFixed(2)}`];
+    const c = this.scene.cam.view, q: string[] = [`v=${c.lon.toFixed(3)},${c.lat.toFixed(3)},${c.range.toFixed(c.range < 50 ? 1 : 0)},${c.tilt.toFixed(2)},${c.heading.toFixed(2)}`, `r=${this.store.region.id}`];
     if (this.lens !== 'net') q.push('l=' + this.lens);
     if (this.country) q.push('c=' + this.country);
     if (Math.abs(this.scene.hourGoal - 16.6) > 0.05) q.push('h=' + this.scene.hourGoal.toFixed(1));
@@ -275,8 +311,9 @@ export class App {
   async restore(hash: string, again = false): Promise<boolean> {
     const q = new URLSearchParams(hash.replace(/^#/, '')), v = q.get('v')?.split(',').map(Number);
     if (!v || v.length < 5 || v.some((n) => !Number.isFinite(n))) return false;
+    const reg = regionIn(hash); if (reg !== this.store.region.id && !(await this.setRegion(reg, false))) return false;
     const view = { lon: v[0], lat: v[1], range: v[2], tilt: v[3], heading: v[4] }, l = LENSES.find((x) => x.id === q.get('l'))?.id ?? 'net';
-    if (again && (l === 'prod' || l === 'exports')) { q.delete('s'); q.delete('p'); this.scene.cam.set(l === 'prod' ? { ...view, tilt: Math.min(view.tilt, HOME.tilt) } : HOME); }
+    if (again && (l === 'prod' || l === 'exports')) { q.delete('s'); q.delete('p'); this.scene.cam.set(l === 'prod' ? { ...view, tilt: Math.min(view.tilt, this.homeView.tilt) } : this.homeView); }
     else { this.scene.cam.set(view); if (l !== this.lens) this.setLens(l, false); }
     if (q.get('f') === '10000000001110') { q.set('f', packShow(START)); q.delete('n'); }   // for a day the atlas opened with wells, and left that in addresses
     const f = unpackShow(q.get('f')) ?? FULL; if (packShow(f) !== packShow(this.show)) this.setShow(f);
@@ -287,15 +324,15 @@ export class App {
     const x = new Set(q.get('x')?.split(',').filter((k) => k in SECTIONS)); for (const k of new Set([...x, ...this.secs])) if (x.has(k) !== this.secs.has(k)) this.toggleSec(k);
     const s = q.get('s');
     if (s) {
-      const [t, id] = [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)], P = this.store.pipes;
+      const [t, id] = [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)]; let P = this.store.pipes;
       if (t === 'fac') await this.store.loadFac(); if (t === 'flare') await this.store.loadFlares();
       let i = Number(id);
-      if (t === 'pipe' && /^P/.test(id)) { const g = P.pid.indexOf(id); i = Number(Object.keys(P.g).find((k) => P.g[k].includes(g)) ?? NaN); }
+      if (t === 'pipe' && /^P/.test(id)) { if (!P.pid.includes(id) && this.store.region.id !== 'all' && (await this.setRegion('all', false))) P = this.store.pipes; const g = P.pid.indexOf(id); i = Number(Object.keys(P.g).find((k) => P.g[k].includes(g)) ?? NaN); }
       if (t === 'company' && !this.store.company(id)) await this.store.work().catch(() => null);
       const ok = t === 'company' ? !!this.store.company(id) : t === 'iraq' ? this.store.content.iraq.items.some((x) => x.id === id) : Number.isInteger(i) && i >= 0 && i < ({ pipe: P.km.length, fac: this.store.fac?.k.length ?? 0, flare: this.store.flares?.n ?? 0, dest: this.store.content.exports.dest.length, prod: 4000 }[t] ?? 0);
       const [lon, lat] = id.split(',').map(Number);
       if (t === 'spot' && Math.abs(lon) <= 180 && Math.abs(lat) <= 85) this.select({ t: 'spot', lon, lat }, true);
-      else if (ok && !(t === 'fac' && this.store.fac!.k[i] === '-')) this.select((t === 'company' || t === 'iraq' ? { t, id } : { t, i }) as Sel, true);
+      else if (ok && !(t === 'fac' && this.store.region.id === 'all' && !this.store.hasSite(i))) this.select((t === 'company' || t === 'iraq' ? { t, id } : { t, i }) as Sel, true);
     } else if (q.get('p')) this.open(q.get('p'), false); else this.close();
     return true;
   }

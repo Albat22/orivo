@@ -44,17 +44,31 @@ export class Atlas {
   }
   /** heavier layers, one after another once the map is on screen */
   async rest(step: () => Promise<void>) {
+    const turn = ++this.turn, gone = () => turn !== this.turn;   // another region was chosen meanwhile
     const T = (n: string, f: () => void) => { performance.mark(n); f(); performance.measure('orivo:' + n, n); };
     if (!this.fac.length) { await this.sites(); await step(); }
-    const f = await this.st.loadFull(); await step();
+    const f = await this.st.loadFull(); await step(); if (gone()) return;
     T('fine', () => { this.fine = new LineSet(this.sc.lines, f as Paths, this.st.pipes.km.length, 1); });
     this.fine!.visible = false; this.sc.over.push(this.fine!); T('style', () => this.apply(this.look)); await step();
-    const d = await loadPack('lines1');
+    if (gone() || this.nearAt === this.st.region.id || (this.nearAt && this.nearAt !== 'irq' && this.st.region.id !== 'irq')) return;
+    const at = this.st.region.id, d = await this.st.shores(); if (gone()) return;
+    if (this.detail) { this.sc.under.splice(this.sc.under.indexOf(this.detail), 1); this.detail.dispose(); }
     this.detail = new LineSet(this.sc.lines, { n: d.n, xy: coords(d, d.scale[0]), f: d.k }, 5, 1);
     this.detail.glow = 0; this.detail.flow = 0; this.detail.edge = 0; this.detail.alpha = 0;
     this.setDark(this.look.dark);
     this.sc.under.push(this.detail); await step();
-    this.raw = await this.st.places(); const en = await this.english(); T('places', () => this.buildPlaces(en));
+    const raw = await this.st.places(), en = await this.english(); if (gone()) return; this.raw = raw; this.nearAt = at; T('places', () => this.buildPlaces(en));
+  }
+  private turn = 0;
+  /** the region whose small places and rivers are on the map */ private nearAt = '';
+  /** after the store has entered another region: its lines at once, the rest through rest() */
+  swap() {
+    this.turn++; const o = this.sc.over, c = new LineSet(this.sc.lines, this.st.net as Paths, this.st.pipes.km.length, 1.5);
+    o[o.indexOf(this.coarse)] = c; this.coarse.dispose(); this.coarse = c;
+    if (this.fine) { o.splice(o.indexOf(this.fine), 1); this.fine.dispose(); this.fine = null; }
+    for (const d of [...this.fac, ...(this.wells ?? []), this.cols, this.flames]) if (d) { this.sc.objects.splice(this.sc.objects.indexOf(d), 1); this.sc.points.dispose(d.set); }
+    this.fac = []; this.facN = []; this.wells = null; this.cols = this.flames = null; this.facL = null; for (const l of ['wells', 'cols', 'flames']) this.forget(l);
+    this.apply(this.look);
   }
   /** fields, refineries and the rest */
   async sites() { await this.st.loadFac(); if (!this.fac.length) this.buildFac(); }
@@ -192,22 +206,24 @@ export class Atlas {
     this.wellsOn = on; this.forget('wells');
     if (!this.wells && on) {
       const w = await this.latest('wells', this.st.wells()); if (!w) return;
+      const all = !this.st.region.cc.size, mine = ['irq', 'gulf', 'eur'].indexOf(this.st.region.id) + 1;
       this.wells = [SUBC[0], SUBC[1], BOTH].map((col, s) => {
-        const d: number[] = [], c: number[] = []; for (let i = 0; i < w.n; i++) if (Math.min(w.s[i], 2) === s) { d.push(w.xy[i * 2], w.xy[i * 2 + 1], 8, 0, 420, 0); c.push(...col, 235); }
+        const d: number[] = [], c: number[] = []; for (let i = 0; i < w.n; i++) if (Math.min(w.s[i], 2) === s && (all || w.r[i] === mine)) { d.push(w.xy[i * 2], w.xy[i * 2 + 1], 8, 0, 420, 0); c.push(...col, 235); }
         this.wellN[s] = d.length / 6; return this.add('sym', this.sc.points.symbols(new Float32Array(d), new Uint8Array(c)), 0);
       });
       this.setReach(this.reach > 1);
     }
     this.aim();
   }
+  private flareWide = false;
   async setFlames(on: boolean, year = this.flareYear) {
     if (!on) { this.forget('flames'); if (this.flames) this.flames.goal = 0; return; }
-    const f = await this.latest('flames', this.st.loadFlares()); if (!f) return;
+    const f = await this.latest('flames', this.st.loadFlares()); if (!f) return; const cc = f.more.cc.map((c) => this.st.holds(c)), wide = this.st.wide;
     if (!this.flames) { this.flareYear = -1; this.flames = this.add('flame', this.sc.points.flames(Float32Array.from(f.xy), new Float32Array(f.n)), 1); }
-    if (year !== this.flareYear) {
-      this.flareYear = year;
+    if (year !== this.flareYear || wide !== this.flareWide) {
+      this.flareYear = year; this.flareWide = wide;
       const gl = this.sc.gl, d = new Float32Array(f.n * 4);
-      for (let i = 0; i < f.n; i++) d.set([f.xy[i * 2] * D2R, f.xy[i * 2 + 1] * D2R, f.v[year * f.n + i], (i * 0.61803) % 1], i * 4);
+      for (let i = 0; i < f.n; i++) d.set([f.xy[i * 2] * D2R, f.xy[i * 2 + 1] * D2R, cc[f.c[i]] ? f.v[year * f.n + i] : 0, (i * 0.61803) % 1], i * 4);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.flames.set.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
     }
     this.flames.goal = 1;
@@ -216,11 +232,12 @@ export class Atlas {
     if (!on) { this.forget('cols'); if (this.cols) this.cols.goal = 0; return; }
     const p = await this.latest('cols', this.st.prod()); if (!p) return;
     this.prodList = p.f;
-    const key = subs.join();
+    const key = subs.join() + this.st.wide;
     if (this.cols && (this.cols as any).key === key) { this.cols.goal = 1; return; }
     if (this.cols) { this.sc.objects.splice(this.sc.objects.indexOf(this.cols), 1); this.sc.points.dispose(this.cols.set); }
     const d: number[] = [], c: number[] = [], K = 1.45e-4; this.colIdx = [];
-    p.f.forEach(([lon, lat, oil, gas], i) => {
+    p.f.forEach(([lon, lat, oil, gas, u], i) => {
+      if (!this.st.holds(u[0][2])) return;
       const o = subs[0] ? oil * K : 0, g = subs[1] ? gas * K : 0;
       if (o + g < 0.4) return;
       if (o > 0.1) { d.push(lon, lat, o, 0, 13, 0); c.push(...SUBC[0], 255); this.colIdx.push(i); }
@@ -325,7 +342,7 @@ export class Atlas {
     if (pick?.sel && pick.sel.t !== 'country') return pick.sel;
     if (this.cols?.goal) { const c = this.pickColumn(x, y, px); if (c !== null) return { t: 'prod', i: c }; }
     if (this.fac.some((f) => f.goal)) { const f = this.nearPt(this.facData, 6, x, y, px, (i, r) => this.facData[i * 6 + 4] * (this.grp[i] % 10 < 2 && this.grp[i] !== 1 ? this.reach : 1) > r && this.fac[this.grp[i]].goal > 0); if (f) return { t: 'fac', i: f.i }; }
-    if (this.flames?.goal && this.st.flares) { const F = this.st.flares, f = this.nearPt(F.xy as any, 2, x, y - 4, px, (i, r) => { const v = F.v[this.flareYear * F.n + i]; return v > 1 && (r < 3500 || v > 40); }); if (f) return { t: 'flare', i: f.i }; }
+    if (this.flames?.goal && this.st.flares) { const F = this.st.flares, f = this.nearPt(F.xy as any, 2, x, y - 4, px, (i, r) => { const v = F.v[this.flareYear * F.n + i]; return v > 1 && this.st.holds(F.more.cc[F.c[i]]) && (r < 3500 || v > 40); }); if (f) return { t: 'flare', i: f.i }; }
     for (const [key, s] of this.secs) if (s.pts?.goal && s.xy) { const f = this.nearPt(s.xy, 6, x, y, px, (i, r) => s.xy![i * 6 + 4] > r); if (f) return { t: 'sec', key, i: f.i }; }
     const L = this.fine?.visible ? this.fine : this.coarse, a = L.pick(this.sc.cam, x, y, (touch ? 18 : 8) * (tight ? 0.6 : 1));
     if (a) return { t: 'pipe', i: a.f };

@@ -31,7 +31,7 @@ export async function poster(app: App): Promise<Card> {
   return { kind: L('ملصق', 'Poster'), title: L('صورة لما تراه الآن', 'A picture of what you see now'), body: [box, h('p.fine', null, L('مقاس 1080×1350 مناسب لإنستغرام. حرّك الخريطة أو غيّر العدسة ثم أعد الرسم.', '1080×1350, the right size for Instagram. Move the map or change the lens, then draw again.'))] };
 }
 function headline(app: App): [string, string] {
-  const st = app.store, c = app.country ? st.country.get(app.country)! : null, T = app.totals(), g = st.geo, y = app.flareYear;
+  const st = app.store, c = app.place, T = app.totals(), g = st.geo, y = app.flareYear;
   const w = c && nm(c);
   switch (app.lens) {
     case 'flares': { const v = n1((c ? c.fl : g.flareWorld)[y]); return [w ? L(`مشاعل ${w}`, `Gas flares of ${w}`) : L('مشاعل الغاز', 'Gas flares'), L(`${v} مليار متر مكعب من الغاز أُحرقت في ${2015 + y}${c ? '' : ' حول العالم'}.`, `${v} billion cubic metres of gas burned in ${2015 + y}${c ? '' : ' around the world'}.`)]; }

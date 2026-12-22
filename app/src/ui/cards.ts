@@ -1,3 +1,4 @@
+import { regionOf } from '../regions';
 import type { App } from '../app';
 import { FACC, spot, walk, type Sel } from '../atlas';
 import { L, lang, nm, nm2, tr } from '../core/lang';
@@ -183,7 +184,7 @@ async function facility(app: App, i: number): Promise<Card> {
 
 async function country(app: App, id: string): Promise<Card> {
   const st = app.store, c = st.country.get(id)!, P = st.pipes, ci = P.cc.indexOf(id), G = st.geo, y = app.flareYear, rank = (f: (x: typeof c) => number) => G.countries.filter((x) => f(x) > f(c)).length + 1, among = (f: (x: typeof c) => number) => small(L(`المرتبة ${rank(f)} في بيانات GEM`, `No. ${rank(f)} in GEM’s data`));
-  const mine: number[] = []; for (let i = 0; i < P.km.length; i++) if (P.c[i].includes(ci)) mine.push(i);
+  const mine: number[] = []; const out = !st.holds(id); if (!out) for (let i = 0; i < P.km.length; i++) if (P.c[i].includes(ci)) mine.push(i);
   mine.sort((a, b) => st.kmIn(b, id) - st.kmIn(a, id));
   const named = mine.filter((i) => P.n[i]).slice(0, 12), comps = st.content.comp.list.filter((x) => x.c === id);
   const life = [0, 0, 0, 0, 0]; for (const i of mine) life[+P.l[i]] += st.kmIn(i, id);
@@ -192,7 +193,7 @@ async function country(app: App, id: string): Promise<Card> {
     acts: [id === 'IRQ' && h('button.main', { onclick: () => app.open('iraq') }, icon('iraq', 18), L('افتح ملف العراق', 'Open the Iraq file')), h('button', { onclick: () => app.open('compare:' + id) }, icon('compare', 18), L('قارن ببلد آخر', 'Compare'))],
     body: [
       h('div.lead', null, c.km.oil ? h('div', null, h('b', null, num(c.km.oil)), L('كم خطوط نفط عاملة', 'km of oil lines in use')) : null, c.km.gas ? h('div', null, h('b', null, num(c.km.gas)), L('كم خطوط غاز عاملة', 'km of gas lines in use')) : null),
-      !mine.length && h('p', null, L('لا توجد خطوط لهذا البلد في بيانات الخريطة.', 'The map has no lines for this country.')),
+      out && (c.km.oil || c.km.gas) ? h('button.wide', { id: 'bring', onclick: () => app.setRegion(regionOf(id), false).then((ok) => ok && app.select({ t: 'country', id })) }, L(`أظهر خطوط ${nm(c)} على الخريطة`, `Show the lines of ${nm(c)} on the map`)) : !mine.length && h('p', null, L('لا توجد خطوط لهذا البلد في بيانات الخريطة.', 'The map has no lines for this country.')),
       h('dl', null,
         row(L('إنتاج النفط', 'Oil output'), c.po > 0 && [big(c.po), L(' برميل/يوم', ' barrels/day'), among((x) => x.po)]), row(L('إنتاج الغاز', 'Gas output'), c.pg > 0 && [n1(c.pg / 1000), L(' مليار م³/سنة', ' billion m³/year'), among((x) => x.pg)]),
         row(L('حرق الغاز', 'Gas flared'), c.fl?.[y] > 0 && [n1(c.fl[y]), L(` مليار م³ في ${2015 + y}`, ` billion m³ in ${2015 + y}`), small(L(`المرتبة ${rank((x) => x.fl?.[y] ?? 0)} عالميًا`, `No. ${rank((x) => x.fl?.[y] ?? 0)} in the world`))]),
@@ -212,14 +213,15 @@ export const compRow = (app: App, x: Company) => h('button', { onclick: () => ap
 async function company(app: App, id: string): Promise<Card> {
   const st = app.store, W = await st.work().catch(() => null), x = st.company(id) as Firm, T = st.companyType(x.ty), P = st.pipes, F = st.fac;
   // its lines in Iraq are listed by what it did for them; the rest are the ones its name is tagged on
-  const iraq = W?.linesOf(id) ?? [], more = (x.p ?? []).filter((i) => !iraq.includes(i)).sort((a, b) => P.km[b] - P.km[a]), ps = [...iraq, ...more], tab = [app.tab, ...TABS].find((t) => x.did?.[t]);
+  const iraq = W?.linesOf(id) ?? [], all = (x.p ?? []).filter((i) => !iraq.includes(i)), more = all.filter((i) => st.has(i)).sort((a, b) => P.km[b] - P.km[a]), ps = [...iraq, ...more], tab = [app.tab, ...TABS].find((t) => x.did?.[t]);
   return {
     kind: tab ? [toWork(app, tab, L('شركات الأنابيب', 'Pipeline companies')), ' · ', nm(T)] : nm(T), color: T.color, title: nm(x), en: nm2(x),
     acts: [ps.length > 0 && h('button.main', { onclick: () => { app.look.only = new Set(ps); app.apply(); app.fitAll(ps); } }, L('أظهر خطوطها فقط', 'Show only its lines'))],
     body: [x.about && h('p', null, tr(x.about)), h('dl', { style: { 'margin-top': '14px' } }, row(L('الملكية', 'Ownership'), x.own && tr(x.own)), row(L('المقر', 'Head office'), [x.city && [nm(x.city), L('، ', ', ')], st.land(x.c)]), row(L('الموقع', 'Website'), x.web && link(x.web.replace(/^https?:\/\/(www\.)?|\/$/g, ''), x.web))),
       W && firmOf(app, W, x),
       more.length > 0 && [h('h3', null, `${iraq.length ? L('خطوط أخرى باسمها', 'Other lines in its name') : L('خطوطها على الخريطة', 'Its lines on the map')} (${more.length})`), h('div.list', null, more.slice(0, 25).map((i) => pipeRow(app, i)))],
-      F && x.f?.length ? [h('h3', null, L('منشآتها', 'Its sites')), h('div.list', null, x.f.slice(0, 20).map((i) => facRow(app, i)))] : null, srcs((x.src ?? []).map((s) => link(tr(s[0]), s[1])))],
+      all.length > more.length && h('button.wide', { id: 'bring', onclick: () => app.setRegion('all', false).then((ok) => ok && app.select({ t: 'company', id })) }, L(`أظهر خطوطها في كل الدول (${all.length + iraq.length})`, `Show its lines in all countries (${all.length + iraq.length})`)),
+      F && x.f?.some((i) => st.hasSite(i)) ? [h('h3', null, L('منشآتها', 'Its sites')), h('div.list', null, x.f.filter((i) => st.hasSite(i)).slice(0, 20).map((i) => facRow(app, i)))] : null, srcs((x.src ?? []).map((s) => link(tr(s[0]), s[1])))],
   };
 }
 export const facRow = (app: App, i: number, end?: string) => { const F = app.store.fac!, k = kindOf(F.k[i]); return h('button', { onclick: () => app.select({ t: 'fac', i }) }, h('i.dot', { style: { '--c': FACC[FKIND[+F.k[i]]] } }), h('span', null, h('bdi', null, app.store.site(i) || k), end && small(k)), h('em', null, end ?? k)); };

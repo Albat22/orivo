@@ -58,6 +58,7 @@ GitHub Pages serves the repository root, so **run `npm run build` and commit the
 | `app/src/ui`, `styles.css` | everything around the map |
 | `app/src/app.ts`, `atlas.ts`, `scene.ts` | state and lenses, what is drawn and picked, the frame loop |
 | `app/src/size.ts` | diameter, width, contents, and the estimate for lines without a published diameter |
+| `app/src/regions.json` | the parts of the world a visitor can choose: Iraq (where the atlas opens), the Gulf, Europe, everything. `tools/build_data.py` writes the pipeline and site files once for each, e.g. `data/pipes-irq.z`, with every line under the same number |
 | `app/src/work.ts` | who made, laid, runs, maintains and inspects the pipelines of Iraq |
 | `data-src/` | source data, before packing. `work.json` holds the pipeline companies of Iraq: one row per line or area, each fact with its source. `en.json` is the English text of every Arabic note, `ar-names.json` the Arabic names of lines and sites that their sources name in English only, `sites.json` corrections to the facilities |
 | `data/` | packed data the site loads |

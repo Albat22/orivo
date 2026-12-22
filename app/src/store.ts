@@ -1,6 +1,7 @@
 import { coords, loadJson, loadPack, loadRaw, varints, type Pack } from './core/pack';
 import { distKm } from './core/geo';
 import { L, lang, list, nm } from './core/lang';
+import { REGIONS, type Region, type RegionId } from './regions';
 import { Work, type WorkFile } from './work';
 
 /** Everything the map knows, in the compact shape the build script wrote. Heavy detail files load on first use. */
@@ -9,6 +10,7 @@ export interface Pipes {
   ck: Record<string, number[]>; bb: [number, number, number, number][]; n: Record<string, string>; e: Record<string, string>; g: Record<string, number[]>; pid: string[];
   /** published diameters, small to large: nominal inches, or millimetres where the source gives those */
   din: Record<string, number[]>; dmm: Record<string, number[]>;
+  /** the share of all length whose diameter is published, in per cent */ sized: number;
 }
 export interface Gem { trk: string; pid: string; n: string; sg?: string; st: string; fuel?: string; alt?: string; cap?: string; boed?: number; bcm?: number; dia?: string; len?: number; own?: string; par?: string; y?: string; from?: string; to?: string; ctry?: string; acc?: string; wiki?: string; upd?: string; fsrc?: string; stop?: string; cost?: string; /** a page with a figure GEM lacks or has wrong */ also?: [string, string] }
 export interface PipesMore { gem: Gem[]; t: Record<string, Record<string, string>>; w: Record<string, number[]>; wn: Record<string, number>; co: Record<string, [string, number]>; nogeo: any[] }
@@ -39,14 +41,33 @@ export function netOf(p: Pack): Net { return { n: p.n as Uint32Array, xy: coords
 export class Store {
   pipes!: Pipes; geo!: Geo; content!: Content; net!: Net; full: Net | null = null; fac: Fac | null = null; flares: Flares | null = null;
   country = new Map<string, Country>();
-  async boot() {
-    const [pipes, geo, content, net] = await Promise.all([loadJson<Pipes>('pipes'), loadJson<Geo>('geo'), loadJson<Content>('content'), loadPack('net0')]);
-    this.pipes = pipes; this.geo = geo; this.content = content; this.net = netOf(net);
+  region: Region = REGIONS.irq;
+  /** production is shown for every country, whatever the region: the tour does that */ wide = false;
+  /** the file of this region; a line or a site it leaves out keeps its number there and is blank */
+  private file(n: string, r = this.region) { return r.id === 'all' ? n : `${n}-${r.id}`; }
+  async enter(id: RegionId, still = () => true): Promise<boolean> {
+    const r = REGIONS[id], [pipes, net] = await Promise.all([loadJson<Pipes>(this.file('pipes', r)), loadPack(this.file('net0', r))]);
+    if (!still()) return false;
+    this.region = r; this.pipes = pipes; this.net = netOf(net); this.full = null; this.fac = null; this.crew = null; return true;
+  }
+  /** whether a line or a site is in the region */
+  has(i: number) { return this.pipes.l[i] < '9'; }
+  hasSite(i: number) { return !!this.fac && this.fac.k[i] !== '-'; }
+  holds(a3: string) { return this.wide || !this.region.cc.size || this.region.cc.has(a3); }
+  /** the figures of a region of several countries, added up */
+  get whole(): Country | null {
+    const r = this.region; if (!r.cc.size) return null; if (r.cc.size === 1) return this.country.get([...r.cc][0])!;
+    const all = this.geo.countries.filter((c) => r.cc.has(c.a3)), sum = (f: (c: Country) => number) => all.reduce((s, c) => s + (f(c) || 0), 0);
+    return { a3: '', ar: r.ar, en: r.of, at: [r.view.lon, r.view.lat], r: 1, km: {}, n: {}, po: sum((c) => c.po), pg: sum((c) => c.pg), fl: this.geo.flareYears.map((_, i) => sum((c) => c.fl[i])) };
+  }
+  async boot(id: RegionId) {
+    const [geo, content] = await Promise.all([loadJson<Geo>('geo'), loadJson<Content>('content'), this.enter(id)]);
+    this.geo = geo; this.content = content;
     for (const c of geo.countries) { c.km ??= {}; c.n ??= {}; c.fl ??= []; c.po ??= 0; c.pg ??= 0; }
     for (const c of geo.countries) this.country.set(c.a3, c);
   }
-  more = () => loadJson<PipesMore>('pipes-more');
-  facMore = () => loadJson<{ t: Record<string, any>; g: Record<string, any[]>; o: Record<string, string>; r: Record<string, number[][]>; src: string }>('fac-more');
+  more = () => loadJson<PipesMore>(this.file('pipes-more'));
+  facMore = () => loadJson<{ t: Record<string, any>; g: Record<string, any[]>; o: Record<string, string>; r: Record<string, number[][]>; src: string }>(this.file('fac-more'));
   prod = () => loadJson<{ src: string; f: [number, number, number, number, Unit[]][] }>('prod');
   section = (n: string) => loadJson<Section>('sec-' + n);
   /** the companies behind the pipelines of Iraq; `crew` is there once they have loaded */
@@ -54,8 +75,8 @@ export class Store {
   async work() { const f = await loadJson<WorkFile>('work'); return (this.crew ??= new Work(f, this)); }
   company(id: string): Company | undefined { return this.crew?.firms.get(id) ?? this.content.comp.list.find((c) => c.id === id); }
   companyType(ty: string) { return this.content.comp.types[ty] ?? this.crew!.f.types[ty]; }
-  async loadFull() { return (this.full ??= netOf(await loadPack('net1'))); }
-  async loadFac() { return (this.fac ??= await loadJson<Fac>('fac')); }
+  async loadFull(): Promise<Net> { const r = this.region; if (this.full) return this.full; const p = await loadPack(this.file('net1')); return r === this.region ? (this.full ??= netOf(p)) : this.loadFull(); }
+  async loadFac(): Promise<Fac> { const r = this.region; if (this.fac) return this.fac; const f = await loadJson<Fac>(this.file('fac')); return r === this.region ? (this.fac ??= f) : this.loadFac(); }
   async loadFlares(): Promise<Flares> {
     if (this.flares) return this.flares;
     const [p, more] = await Promise.all([loadPack('flares'), loadJson('flares-more')]), n = p.n[0], d = varints(p.xy as Uint8Array, n * 2), xy = new Float64Array(n * 2);
@@ -63,12 +84,15 @@ export class Store {
     const m = Float32Array.from(varints(p.v as Uint8Array, n * 11), (v) => v / 10);   // one block of n per year, Mm³
     return (this.flares = { n, xy, v: m, c: p.c as Uint8Array, name: p.name as Uint16Array, op: p.op as Uint16Array, more });
   }
-  private drilled: Promise<{ n: number; xy: Float64Array; s: Uint8Array }> | null = null;
+  private drilled: Promise<{ n: number; xy: Float64Array; s: Uint8Array; r: Uint8Array }> | null = null;
   wells() { return (this.drilled ??= this.readWells().catch((e) => { this.drilled = null; throw e; })); }
-  private async readWells() { const p = await loadPack('wells'), n = p.n[0], d = varints(p.xy as Uint8Array, n * 2), xy = new Float64Array(n * 2); for (let i = 0, x = 0, y = 0; i < n * 2; i += 2) { x += d[i]; y += d[i + 1]; xy[i] = x / 1e5; xy[i + 1] = y / 1e5; } return { n, xy, s: p.s as Uint8Array }; }
-  places = () => loadRaw('places');
+  private async readWells() { const p = await loadPack('wells'), n = p.n[0], d = varints(p.xy as Uint8Array, n * 2), xy = new Float64Array(n * 2); for (let i = 0, x = 0, y = 0; i < n * 2; i += 2) { x += d[i]; y += d[i + 1]; xy[i] = x / 1e5; xy[i + 1] = y / 1e5; } return { n, xy, s: p.s as Uint8Array, r: p.r as Uint8Array }; }
+  /** Iraq alone comes with its own small places, rivers and coasts; the other regions with those of the whole Gulf */
+  private near(n: string) { return this.region.id === 'irq' ? n + '-irq' : n; }
+  shores = () => loadPack(this.near('lines1'));
+  places = () => loadRaw(this.near('places'));
   /** English names of the places, line for line; '' where there is none */
-  placesEn = async () => new TextDecoder().decode(await loadRaw('places-en')).split('\n');
+  placesEn = async () => new TextDecoder().decode(await loadRaw(this.near('places-en'))).split('\n');
 
   /** a line's name in the language on screen, and the one it goes by in the other */
   name(i: number) { const p = this.pipes; return (lang === 'en' && p.e[i]) || p.n[i] || L(`${subOf(p.s[i])} بلا اسم`, `Unnamed ${subOf(p.s[i]).toLowerCase()}`); }
@@ -85,6 +109,12 @@ export class Store {
     if (!a3) return p.km[i];
     const c = p.cc.indexOf(a3), k = p.c[i].indexOf(c);
     return k < 0 ? 0 : (p.ck[i]?.[k] ?? p.km[i]);
+  }
+  /** km that count for the country, or for the region: of a line that goes on beyond it, the part inside */
+  inside(i: number, a3: string | null) {
+    const p = this.pipes, r = this.region.cc; if (a3 || !r.size || !p.c[i].length) return this.kmIn(i, a3);
+    if (p.c[i].length === 1) return r.has(p.cc[p.c[i][0]]) || p.cc[p.c[i][0]] === 'SEA' ? p.km[i] : 0;
+    return p.c[i].reduce((s, c, k) => s + (r.has(p.cc[c]) ? p.ck[i]?.[k] ?? 0 : 0), 0);
   }
   /** polylines of one feature, from the best network in memory */
   paths(i: number): [number, number][][] {

@@ -32,7 +32,7 @@ export class Work {
     for (const c of f.co) this.firms.set(c.id, { ...this.firms.get(c.id), ...c });
     const mark = (m: Map<number, 0 | 1>, i: number, g: 0 | 1) => m.set(i, m.get(i) === 0 ? 0 : g);
     for (const k in f.at) {
-      const i = +k; if (st.pipes.l[i] !== '2') this.built += this.km(i);
+      const i = +k; if (!st.has(i)) continue; if (st.pipes.l[i] !== '2') this.built += this.km(i);
       for (const t of TABS) for (const [who, , , g] of this.parts(i, t)) {
         mark(this.lines[t], i, g);
         let o = this.of.get(who); if (!o) this.of.set(who, (o = Object.fromEntries(TABS.map((x) => [x, new Map()])) as Record<Tab, Map<number, 0 | 1>>));

@@ -64,7 +64,7 @@ function compare(app: App, a: string): Card {
 }
 
 /** the share of the network's length whose diameter is published */
-const share = (app: App) => { const P = app.store.pipes; let a = 0, b = 0; P.km.forEach((v, i) => { b += v; if (P.din[i] || P.dmm[i]) a += v; }); return Math.round((a / b) * 100); };
+const share = (app: App) => app.store.pipes.sized;
 function about(app: App): Card {
   const g = app.store.geo, s = g.stats, km = (o: any) => Object.values(o).reduce((a: number, b: any) => a + (b.km ?? b), 0) as number, v = g.versions;
   const lic: [string, string, string, string][] = [

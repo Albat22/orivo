@@ -38,6 +38,7 @@ export function colorOf(s: Store, i: number, by: ColorBy): RGB {
   return SUBC[+p.s[i]];
 }
 export function visible(s: Store, i: number, k: Look): boolean {
+  if (s.pipes.l[i] === '9') return false;   // not in this region
   if (k.only) return k.only.has(i);   // lines asked for by name show whatever else is switched off
   const p = s.pipes, l = +p.l[i];
   if (!k.subs[+p.s[i]] || !k.life[l]) return false;
@@ -49,6 +50,7 @@ export function visible(s: Store, i: number, k: Look): boolean {
 export function restyle(s: Store, sets: LineSet[], k: Look) {
   const p = s.pipes, ci = k.country ? p.cc.indexOf(k.country) : -1;
   for (let i = 0; i < p.km.length; i++) {
+    if (p.l[i] === '9') continue;
     const l = +p.l[i], on = visible(s, i, k) && (k.lines || !!k.only || i === k.hot), ghost = k.lines && (k.future && k.subs[+p.s[i]] && l === 0) || (k.only && k.lines && k.subs[+p.s[i]] && k.life[l]);
     let a = on ? (k.dark ? [1, 1, 0.92, 0.78, 0.62] : [1, 0.95, 0.8, 0.6, 0.42])[l] * (p.q[i] === '2' ? 0.8 : 1) : ghost ? 0.13 : 0, w = 0.45 + (p.w[i] / 100) * 1.05;
     if (k.colorBy === 'dia') { const d = inchOf(p, i); w = d ? 0.5 + Math.min(d, 60) * 0.034 : 0.55; if (!d) a *= 0.45; }

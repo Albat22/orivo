@@ -1,3 +1,4 @@
+import { REGIONS, type RegionId } from '../regions';
 import { distKm } from '../core/geo';
 import { L, keepLang, lang, nm, setLang, type Lang } from '../core/lang';
 import { FULL, START, LENSES, packShow, type App, type LensId } from '../app';
@@ -36,6 +37,7 @@ export class UI {
       if (w === 'show') { this.pop(); if (app.panel === 'layers') this.sheet(true); }
       if (w === 'wells' && app.lens === 'net') this.lens();
       if (w === 'pop') this.pop();
+      if (w === 'region') { this.index = null; this.fuel(); this.pop(); }
       if (w === 'ruler') this.rulerNow();
       if (w === 'fail') this.toast(L('تعذّر تحميل هذه الطبقة. تحقق من الاتصال.', 'This layer could not be loaded. Check the connection.'));
     });
@@ -64,14 +66,15 @@ export class UI {
     // the fullest hint the box has room for, whatever the window and the open card leave it
     const hints = [L('ابحث عن خط أو حقل أو بلد أو مدينة', 'Find a line, field, country or town'), L('ابحث عن خط أو مدينة', 'Find a line or town'), L('بحث', 'Search')], pen = document.createElement('canvas').getContext('2d')!;
     new ResizeObserver(() => { const s = getComputedStyle(input); pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; input.placeholder = hints.find((t) => pen.measureText(t).width + 4 <= input.clientWidth) ?? hints[2]; }).observe(input);
+    this.again = () => { if (input.value.trim()) input.dispatchEvent(new Event('input')); };
     const done = () => { hits.hidden = true; input.value = ''; input.blur(); document.body.classList.remove('finding'); };
     let on = 0, res: any[] = [];
-    const draw = () => { res = this.search(input.value); on = 0; hits.hidden = !input.value.trim(); fill(hits, res.length ? res.map((r, i) => h('button', { class: i ? '' : 'on', onclick: () => { done(); r.go(); } }, h('b', null, h('bdi', null, r.t)), h('span', null, r.s))) : h('p', null, L('لا توجد نتيجة. جرّب اسمًا أقصر أو بالإنجليزية.', 'Nothing found. Try a shorter name, or its Arabic one.'))); };
+    const draw = () => { res = this.search(input.value); on = 0; hits.hidden = !input.value.trim(); fill(hits, res.length ? res.map((r, i) => h('button', { class: i ? '' : 'on', onclick: () => { if (r.stay) { r.go(); return; } done(); r.go(); } }, h('b', null, h('bdi', null, r.t)), h('span', null, r.s))) : h('p', null, L('لا توجد نتيجة. جرّب اسمًا أقصر أو بالإنجليزية.', 'Nothing found. Try a shorter name, or its Arabic one.'))); };
     input.addEventListener('focus', () => { document.body.classList.add('finding'); draw(); });
     input.addEventListener('input', draw);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); done(); }
-      if (e.key === 'Enter' && res[on]) { const r = res[on]; done(); r.go(); }
+      if (e.key === 'Enter' && res[on]) { const r = res[on]; if (!r.stay) done(); r.go(); }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : res.length - 1)) % (res.length || 1); [...hits.children].forEach((c, i) => c.classList.toggle('on', i === on)); hits.children[on]?.scrollIntoView({ block: 'nearest' }); }
     });
     this.find = find; this.doneFind = done;
@@ -79,7 +82,8 @@ export class UI {
     const menu = h('button.icon.menu.only-phone', { 'aria-label': L('القائمة', 'Menu'), onclick: () => (a.panel === 'menu' ? a.close() : a.open('menu')) }, icon('menu'));
     fill($('#top'), h('button.brand', { onclick: () => a.home(), title: L('عودة إلى البداية', 'Back to the start'), 'aria-label': L('أوريفو', 'Orivo') }, svg('svg', { viewBox: '0 -752 2603 776', style: 'height:.776em', 'aria-hidden': 'true' }, svg('use', { href: '#w-en' }))), nav, find, word, menu);
   }
-  private search(q: string) {
+  /** searches once more for what is in the box */ private again = () => {};
+  private search(q: string): { t: string; s: string; go: () => void; stay?: boolean }[] {
     const f = fold(q), a = this.app, st = a.store; if (!f) return [];
     const spot = q.trim().match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,،; ]\s*(-?\d{1,3}(?:\.\d+)?)$/), at = spot && { lat: +spot[1], lon: +spot[2] };
     if (at && Math.abs(at.lat) <= 85 && Math.abs(at.lon) <= 180) return [{ t: `${at.lat}, ${at.lon}`, s: L('إحداثيات', 'Coordinates'), go: () => a.select({ t: 'spot', ...at }, false, true) }];
@@ -102,7 +106,7 @@ export class UI {
     const w = f.split(' '), out: { r: any; k: number }[] = [];
     for (const r of this.index) { if (!w.every((p) => r.f.includes(p))) continue; const at = r.f.indexOf(f); out.push({ r, k: r.w + (at === 0 ? 40 : at > 0 && r.f[at - 1] === ' ' ? 22 : 0) + (r.f === f || r.f.startsWith(f + ' ') ? 25 : 0) - r.f.length * 0.08 }); }
     // places that share a name are told apart by the nearest city, and only three of them are listed
-    const seen = new Map<string, number>(), list: { t: string; s: string; go: () => void }[] = [];
+    const seen = new Map<string, number>(), list: { t: string; s: string; go: () => void; stay?: boolean }[] = [];
     for (const { r } of out.sort((x, y) => y.k - x.k)) {
       let s = r.s;
       if (typeof s !== 'string') {
@@ -112,13 +116,14 @@ export class UI {
       }
       if (list.push({ t: r.t, s, go: r.go }) === 10) break;
     }
+    if (list.length < 10 && st.region.id !== 'all') list.push({ t: L(`ابحث عن «${q.trim()}» في كل الدول`, `Look for “${q.trim()}” in all countries`), s: L('يحمّل خطوط العالم كله', 'Loads the lines of the whole world'), stay: true, go: () => { a.setRegion('all', false).then(async (ok) => { if (!ok) return; await st.loadFac(); this.again(); }); } });
     return list;
   }
 
   // ---- the lens column
   private lens() {
-    const a = this.app, st = a.store, el = $('#lens'), T = a.totals(), c = a.country ? st.country.get(a.country)! : null, g = st.geo, cn = c ? nm(c) : '', by = a.look.colorBy;
-    const scope = c && a.lens !== 'exports' && h('button.scope', { onclick: () => a.setCountry(null), 'aria-label': L(`إلغاء تحديد ${cn}`, `Leave ${cn}`) }, cn, icon('close', 14));
+    const a = this.app, st = a.store, el = $('#lens'), T = a.totals(), c = a.place, g = st.geo, cn = c ? nm(c) : '', by = a.look.colorBy;
+    const scope = c && a.country && a.lens !== 'exports' && h('button.scope', { onclick: () => a.setCountry(null), 'aria-label': L(`إلغاء تحديد ${cn}`, `Leave ${cn}`) }, cn, icon('close', 14));
     const out = a.lens !== 'net' && h('button.out', { onclick: () => a.setLens('net') }, icon('back', 15), L('الشبكة', 'Network'));
     const SUB = [L('نفط', 'Oil'), L('غاز', 'Gas'), L('مكثفات', 'Condensate')];
     const subs = () => h(a.lens === 'net' && by !== 'sub' ? 'div.legend.plain' : 'div.legend', null, SUB.map((n, i) => h('button', { 'aria-pressed': String(a.look.subs[i]), onclick: () => a.toggleSub(i), title: a.look.subs[i] ? L(`أخفِ خطوط ${n}`, `Hide ${n.toLowerCase()} lines`) : L(`أظهر خطوط ${n}`, `Show ${n.toLowerCase()} lines`) }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, `${big(T.sub[i])} ${L('كم', 'km')}`))));
@@ -144,10 +149,10 @@ export class UI {
         by === 'dia' && h('p.fine.long', null, L(`القطر معلن لـ${pct(this.sized())} من الأطوال. الخط الذي فيه عدة مقاسات يأخذ لون الأوسط منها.`, `The diameter is published for ${pct(this.sized())} of the length. A line with several sizes takes the colour of the middle one.`)),
       ];
     } else if (a.lens === 'flares') {
-      const y = a.flareYear, v = c ? c.fl ?? [] : g.flareWorld, r = g.countries.filter((x) => x.fl?.[y] > 0).sort((p, q) => q.fl[y] - p.fl[y]), iq = r.findIndex((x) => x.a3 === 'IRQ') + 1;
+      const y = a.flareYear, v = c ? c.fl ?? [] : g.flareWorld, r = g.countries.filter((x) => x.fl?.[y] >= 0.05 && st.holds(x.a3)).sort((p, q) => q.fl[y] - p.fl[y]), iq = r.findIndex((x) => x.a3 === 'IRQ') + 1;
       k = [h('h1', null, c ? L(`مشاعل ${cn}`, `Gas flares of ${cn}`) : L('مشاعل لا تنطفئ', 'Flares that never go out')),
         h('p.say', null, h('b', null, L(`${n1(v[y] ?? 0)} مليار م³`, `${n1(v[y] ?? 0)} billion m³`)), L(` من الغاز أُحرقت في ${2015 + y}${c ? '' : ' حول العالم'}.`, ` of gas burned in ${2015 + y}${c ? '' : ' around the world'}.`), !c && r[0] && L(` أكثرها في ${nm(r[0])}، والعراق في المرتبة ${iq}.`, ` Most of it in ${nm(r[0])}; Iraq comes in at No. ${iq}.`)),
-        yearBars(v.length ? v : [0], y, (i) => a.setFlareYear(i)), top(r.slice(0, 7).map((x) => ({ t: nm(x), v: x.fl[y], s: n1(x.fl[y]), go: () => a.select({ t: 'country', id: x.a3 }), c: '#ff9a4a' }))), h('p.fine.long', null, L('الارتفاع واللهب بقدر الكمية. تقديرات البنك الدولي من رصد الأقمار الصناعية.', 'Height and flame follow the amount. World Bank estimates from satellite sightings.'))];
+        yearBars(v.length ? v : [0], y, (i) => a.setFlareYear(i)), r.length > 1 && top(r.slice(0, 7).map((x) => ({ t: nm(x), v: x.fl[y], s: n1(x.fl[y]), go: () => a.select({ t: 'country', id: x.a3 }), c: '#ff9a4a' }))), h('p.fine.long', null, L('الارتفاع واللهب بقدر الكمية. تقديرات البنك الدولي من رصد الأقمار الصناعية.', 'Height and flame follow the amount. World Bank estimates from satellite sightings.'))];
     } else if (a.lens === 'exports') {
       const e = st.content.exports;
       k = [h('h1', null, L('إلى أين يذهب نفط البصرة', 'Where Basra’s oil goes')), h('p.say', null, h('b', null, L(`${big(e.total.bpd)} برميل`, `${big(e.total.bpd)} barrels`)), L(` غادرت العراق كل يوم في ${e.year}. أكبر سبع وجهات معروفة:`, ` left Iraq every day in ${e.year}. The seven largest known destinations:`)),
@@ -159,14 +164,14 @@ export class UI {
         h('p.say', { id: 'yrkm' }), subs(), h('p.fine.long', null, L(`سنة التشغيل معروفة لـ${pct(num(known * 100))} من الأطوال، والباقي لا يظهر هنا. الخطوط الأسمك هي الأحدث في سنتها.`, `The year is known for ${pct(num(known * 100))} of the length; the rest is not shown here. The thicker lines are the newest of their year.`))];
     } else if (a.lens === 'prod') {
       const list = h('div.long'), S = a.look.subs;
-      st.prod().then((p) => { const v = (f: any) => (S[0] ? f[2] : 0) + (S[1] ? f[3] : 0), l = p.f.map((f, i) => ({ f, i })).filter((x) => !c || x.f[4][0][2] === c.a3).sort((x, y) => v(y.f) - v(x.f)).slice(0, 8); fill(list, l.length ? top(l.map(({ f, i }) => ({ t: L(f[4][0][1] || f[4][0][0], f[4][0][0] || f[4][0][1]), v: v(f), s: big(v(f)), go: () => a.select({ t: 'prod', i }), c: rgb(SUBC[f[2] >= f[3] ? 0 : 1]) }))) : h('p.fine', null, L('لا توجد حقول منتجة مسجلة هنا.', 'No producing fields are recorded here.'))); });
+      st.prod().then((p) => { const v = (f: any) => (S[0] ? f[2] : 0) + (S[1] ? f[3] : 0), l = p.f.map((f, i) => ({ f, i })).filter((x) => (a.country ? x.f[4][0][2] === a.country : st.holds(x.f[4][0][2]))).sort((x, y) => v(y.f) - v(x.f)).slice(0, 8); fill(list, l.length ? top(l.map(({ f, i }) => ({ t: L(f[4][0][1] || f[4][0][0], f[4][0][0] || f[4][0][1]), v: v(f), s: big(v(f)), go: () => a.select({ t: 'prod', i }), c: rgb(SUBC[f[2] >= f[3] ? 0 : 1]) }))) : h('p.fine', null, L('لا توجد حقول منتجة مسجلة هنا.', 'No producing fields are recorded here.'))); });
       k = [h('h1', null, c ? L(`حقول ${cn}`, `The fields of ${cn}`) : L('من ينتج النفط والغاز', 'Who produces the oil and gas')), h('p.say', null, L('كل عمود حقل، وارتفاعه بقدر إنتاجه اليومي. الغاز محسوب بما يعادله من البراميل.', 'Each column is a field, as tall as its daily output. Gas is counted as the barrels it equals.')),
         h('div.legend', null, SUB.slice(0, 2).map((n, i) => h('button', { 'aria-pressed': String(S[i]), onclick: () => a.toggleSub(i) }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, c ? (i ? L(`${n1(c.pg / 1000)} مليار م³/سنة`, `${n1(c.pg / 1000)} billion m³/year`) : bpd(c.po)) : '')))), list, h('p.fine.long', null, L('أكبر الحقول أولًا، حسب آخر سنة معلنة لدى Global Energy Monitor.', 'Largest fields first, by the last year published by Global Energy Monitor.'))];
     } else {
-      const P = st.pipes, ci = c ? P.cc.indexOf(c.a3) : -1, l: number[] = [];
+      const P = st.pipes, ci = a.country ? P.cc.indexOf(a.country) : -1, l: number[] = [];
       for (let i = 0; i < P.km.length && l.length < 400; i++) if ((P.l[i] === '1' || P.l[i] === '2') && a.look.subs[+P.s[i]] && (ci < 0 || P.c[i].includes(ci))) l.push(i);
       l.sort((x, y) => P.km[y] - P.km[x]);
-      k = [h('h1', null, L('خطوط لم تُفتح بعد', 'Lines still to open')), h('p.say', null, h('b', null, kms(T.life[1])), L(' قيد الإنشاء و', ' under construction and '), h('b', null, kms(T.life[2])), L(` مقترحة${c ? ' في ' + cn : ' حول العالم'}. المقترح قد لا يُبنى أبدًا.`, ` proposed${c ? ' in ' + cn : ' around the world'}. What is proposed may never be built.`)), subs(), h('div.list.long', { style: { 'margin-top': '10px' } }, l.slice(0, 8).map((i) => pipeRow(a, i, c?.a3 ?? null)))];
+      k = [h('h1', null, L('خطوط لم تُفتح بعد', 'Lines still to open')), h('p.say', null, h('b', null, kms(T.life[1])), L(' قيد الإنشاء و', ' under construction and '), h('b', null, kms(T.life[2])), L(` مقترحة${c ? ' في ' + cn : ' حول العالم'}. المقترح قد لا يُبنى أبدًا.`, ` proposed${c ? ' in ' + cn : ' around the world'}. What is proposed may never be built.`)), subs(), h('div.list.long', { style: { 'margin-top': '10px' } }, l.slice(0, 8).map((i) => pipeRow(a, i, a.country)))];
     }
     const y = el.scrollTop;
     fill(el, out, scope, k, h('button.more', { onclick: () => a.open('lens') }, L('تفاصيل وخيارات', 'Details and options')));
@@ -174,19 +179,25 @@ export class UI {
     if (a.lens === 'time') this.yearNow();
     this.fuel(); this.layout();
   }
-  /** oil and gas, each a small switch at the foot of the map where the thumb is */
+  /** the region, and oil and gas each with a small switch, at the foot of the map where the thumb is */
   private fuel() {
-    let el = document.querySelector<HTMLElement>('#fuel'); if (this.app.lens !== 'net') { el?.remove(); return; }
-    if (!el) $('#dock').before((el = h('div', { id: 'fuel', role: 'group' }))); el.setAttribute('aria-label', L('أظهر أو أخفِ', 'Show or hide'));
-    fill(el, [L('نفط', 'Oil'), L('غاز', 'Gas')].map((t, i) => { const on = this.app.look.subs[i], s = on ? L(`أخفِ ال${t}`, `Hide ${t.toLowerCase()}`) : L(`أظهر ال${t}`, `Show ${t.toLowerCase()}`); return h('button', { 'data-k': ['oil', 'gas'][i], 'aria-pressed': String(on), title: s, style: { '--c': rgb(SUBC[i]) }, onclick: () => this.app.toggleFuel(!!i) }, h('i'), t); }));
+    const a = this.app, r = REGIONS[a.coming ?? a.store.region.id]; let el = document.querySelector<HTMLElement>('#fuel');
+    if (!el) $('#dock').before((el = h('div', { id: 'fuel', role: 'group' }))); el.setAttribute('aria-label', L('ما يظهر على الخريطة', 'What the map shows'));
+    fill(el, h('button.region', { 'aria-haspopup': 'dialog', 'aria-expanded': String(a.pop === 'region'), 'aria-busy': String(!!a.coming), title: L('اختر الدول', 'Choose the countries'), onclick: () => a.setPop(a.pop === 'region' ? null : 'region') }, icon('globe', 17), nm(r)),
+      a.lens === 'net' && [L('نفط', 'Oil'), L('غاز', 'Gas')].map((t, i) => { const on = a.look.subs[i], s = on ? L(`أخفِ ال${t}`, `Hide ${t.toLowerCase()}`) : L(`أظهر ال${t}`, `Show ${t.toLowerCase()}`); return h('button', { 'data-k': ['oil', 'gas'][i], 'aria-pressed': String(on), title: s, style: { '--c': rgb(SUBC[i]) }, onclick: () => a.toggleFuel(!!i) }, h('i'), t); }));
+  }
+  /** which part of the world is on the map: Iraq, the Gulf, Europe or everything */
+  private regions() {
+    const a = this.app, now = a.coming ?? a.store.region.id;
+    return h('div.regions', null, (Object.keys(REGIONS) as RegionId[]).map((id) => h('button', { 'data-r': id, 'aria-pressed': String(id === now), onclick: () => a.setRegion(id).then((ok) => ok && a.pop === 'region' && a.setPop(null)) }, h('span', null, nm(REGIONS[id]), a.coming === id ? h('small', null, L('يُحمَّل…', 'Loading…')) : REGIONS[id].note && h('small', null, L(...(REGIONS[id].note as [string, string])))))));
   }
   /** the share of the lines on show whose diameter is published */
-  private sized() { const a = this.app, P = a.store.pipes, c = a.country; let n = 0, all = 0; for (let i = 0; i < P.km.length; i++) if (a.look.subs[+P.s[i]] && a.look.life[+P.l[i]]) { const v = c ? a.store.kmIn(i, c) : P.km[i]; all += v; if (P.din[i] || P.dmm[i]) n += v; } return Math.round((n / (all || 1)) * 100); }
+  private sized() { const a = this.app, P = a.store.pipes, c = a.country; let n = 0, all = 0; for (let i = 0; i < P.km.length; i++) if (a.look.subs[+P.s[i]] && a.look.life[+P.l[i]]) { const v = a.store.inside(i, c); all += v; if (P.din[i] || P.dmm[i]) n += v; } return Math.round((n / (all || 1)) * 100); }
   private yearNow() {
     const a = this.app, y = document.querySelector('#yr'); if (!y) return;
     y.textContent = String(a.year); const s = $<HTMLInputElement>('#yrs'); s.value = String(a.year); s.style.setProperty('--track', `linear-gradient(to ${L('left', 'right')},var(--gyp) ${((a.year - 1930) / 96) * 100}%,#ffffff40 0)`);
     const P = a.store.pipes;
-    const sub = [0, 0, 0]; for (let i = 0; i < P.km.length; i++) if (P.y[i] && P.y[i] <= a.year && P.l[i] !== '2' && a.look.life[+P.l[i]]) sub[+P.s[i]] += a.country ? a.store.kmIn(i, a.country) : P.km[i];
+    const sub = [0, 0, 0]; for (let i = 0; i < P.km.length; i++) if (P.y[i] && P.y[i] <= a.year && P.l[i] !== '2' && a.look.life[+P.l[i]]) sub[+P.s[i]] += a.store.inside(i, a.country);
     document.querySelectorAll('#lens .legend em').forEach((e, i) => { e.textContent = `${big(sub[i])} ${L('كم', 'km')}`; });
     fill($('#yrkm'), h('b', null, kms(sub.reduce((s, v, i) => s + (a.look.subs[i] ? v : 0), 0))), L(' من الخطوط المعروفة السنة.', ' of lines whose year is known.'));
   }
@@ -215,7 +226,7 @@ export class UI {
     const a = this.app, cam = a.scene.cam, b = (n: string, t: string, f: (e: Event) => void, id?: string, cls = '') => h('button', { 'aria-label': t, title: t, onclick: f, id, class: cls || null }, icon(n));
     const N = L('الشمال إلى الأعلى', 'North up'), north = h('button.north', { 'aria-label': N, title: N, onclick: () => cam.flyTo({ heading: 0 }) }), nd = icon('fly');
     nd.querySelector('path')!.setAttribute('d', 'M12 3l4 9H8zM12 21l-4-9h8z'); nd.querySelector('path')!.setAttribute('fill', 'none'); north.append(nd); this.compass = nd as unknown as HTMLElement;
-    fill($('#tools'), b('eye', L('إظهار وإخفاء', 'Show and hide'), () => a.setPop(a.pop ? null : 'show'), 'eye'), b('dark', L('خريطة سوداء', 'Black map'), () => this.dark(!a.look.dark), 'dark'),
+    fill($('#tools'), b('eye', L('إظهار وإخفاء', 'Show and hide'), () => a.setPop(a.pop === 'show' ? null : 'show'), 'eye'), b('dark', L('خريطة سوداء', 'Black map'), () => this.dark(!a.look.dark), 'dark'),
       b('ruler', L('قِس المسافة', 'Measure a distance'), () => a.measure(a.ruler ? null : []), 'measure'), b('me', L('موقعي', 'Where I am'), () => this.me(), 'me'), b('tour', L('جولة سريعة', 'Quick tour'), () => this.tour(), 'tour', 'wide'),
       b('tilt', L('إمالة المشهد', 'Tilt the view'), () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 }), 'tilt', 'wide'), document.fullscreenEnabled && b('full', L('ملء الشاشة', 'Full screen'), () => this.full(), 'full', 'wide'), north,
       h('div.zoom', null, b('plus', L('تقريب', 'Zoom in'), () => cam.zoomBy(0.5)), b('minus', L('إبعاد', 'Zoom out'), () => cam.zoomBy(2))));
@@ -231,10 +242,12 @@ export class UI {
   /** the small window with everything that can be shown or hidden */
   private pop() {
     const a = this.app, t = packShow(a.show);
-    const eye = document.querySelector('#eye'), some = a.kinds.some((v, i) => !v && a.show.kinds[i] !== a.kinds[i]) ? false : t !== packShow(START) && t !== packShow({ ...FULL, wells: a.show.wells }); eye?.setAttribute('aria-pressed', String(!!a.pop)); eye?.classList.toggle('some', some);
+    const eye = document.querySelector('#eye'), some = a.kinds.some((v, i) => !v && a.show.kinds[i] !== a.kinds[i]) ? false : t !== packShow(START) && t !== packShow({ ...FULL, wells: a.show.wells }); eye?.setAttribute('aria-pressed', String(a.pop === 'show')); document.querySelector('#fuel .region')?.setAttribute('aria-expanded', String(a.pop === 'region')); eye?.classList.toggle('some', some);
     let el = document.querySelector<HTMLElement>('#pop'); if (!a.pop) { el?.remove(); return; }
-    if (!el) { el = h('section', { id: 'pop', role: 'dialog', 'aria-label': L('ما الذي يظهر على الخريطة', 'What the map shows') }); document.body.append(el); }
-    const y = el.lastElementChild?.scrollTop ?? 0; fill(el, h('header', null, h('h2', null, L('ما الذي يظهر على الخريطة', 'What the map shows')), h('button.x', { 'aria-label': L('إغلاق', 'Close'), onclick: () => a.setPop(null) }, icon('close'))), h('div.in', null, showGrid(a), a.lens === 'net' && colorPick(a))); el.lastElementChild!.scrollTop = y;
+    const reg = a.pop === 'region', T = reg ? L('أي دول تريد؟', 'Which countries?') : L('ما الذي يظهر على الخريطة', 'What the map shows');
+    if (el && el.dataset.p !== a.pop) { el.remove(); el = null; }
+    if (!el) { el = h('section', { id: 'pop', role: 'dialog' }); el.dataset.p = a.pop; document.body.append(el); } el.setAttribute('aria-label', T);
+    const y = el.lastElementChild?.scrollTop ?? 0; fill(el, h('header', null, h('h2', null, T), h('button.x', { 'aria-label': L('إغلاق', 'Close'), onclick: () => a.setPop(null) }, icon('close'))), h('div.in', null, reg ? this.regions() : [showGrid(a), a.lens === 'net' && colorPick(a)])); el.lastElementChild!.scrollTop = y;
   }
   /** the choice is kept on this device */
   dark(on: boolean) { this.app.setDark(on); keepDark(on); }
@@ -278,7 +291,7 @@ export class UI {
     const a = this.app, cam = a.scene.cam, dark = a.look.dark, it = (p: string, i: string, t: string, s: string, f?: () => void) => h('button', { onclick: f ? () => { a.close(); f(); } : () => a.open(p) }, icon(i), h('span', null, t, h('small', null, s)), h('em')), part = (t: string, ...k: Kid[]) => [h('h3', null, t), h('div.list', null, k)];
     return { kind: L('القائمة', 'Menu'), title: L('استكشف', 'Explore'), body: [
       h('div.list', null, it('iraq', 'iraq', L('ملف العراق', 'Iraq file'), L('الاحتياطي والحقول وخطوط التصدير', 'Reserves, fields and export lines')), it('work', 'pipe', L('شركات الأنابيب في العراق', 'Pipeline companies in Iraq'), L('من صنعها ومدّها ويصونها', 'Who made, laid and maintains them')), it('lines', 'rows', L('قائمة الخطوط', 'List of lines'), L('الأطول والأعرض والأحدث، وجدول للتنزيل', 'Longest, widest, newest, and a table to download')), it('companies', 'building', L('الشركات', 'Companies'), L('من يملك ويشغّل', 'Who owns and runs what')), it('compare', 'compare', L('مقارنة', 'Compare'), L('بلدان وجهًا لوجه', 'Two countries, face to face'))),
-      part(L('الخريطة', 'The map'), it('', 'eye', L('إظهار وإخفاء', 'Show and hide'), L('المصافي والحقول والآبار والأسماء', 'Refineries, fields, wells, names'), () => a.setPop('show')), it('', 'dark', dark ? L('خريطة الأرض', 'Map of the earth') : L('خريطة سوداء', 'Black map'), dark ? L('التضاريس وضوء الشمس', 'Terrain and sunlight') : L('الخطوط أوضح، وبيانات أقل', 'Clearer lines, less data'), () => this.dark(!dark)), it('lens', 'net', L('حالة الخطوط وألوانها', 'Status and colours of the lines'), L('عامل ومقترح ومتوقف، ولوّن حسب القطر', 'Working, planned, idle; colour by diameter')), it('layers', 'layers', L('الطبقات', 'Layers'), L('كهرباء ومياه وموانئ وطرق', 'Power, water, ports and roads')), it('', 'tilt', L('إمالة المشهد', 'Tilt the view'), L('من فوق أو من جانب', 'From above or from the side'), () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), document.fullscreenEnabled && it('', 'full', L('ملء الشاشة', 'Full screen'), L('الخريطة وحدها', 'Nothing but the map'), () => this.full())),
+      part(L('الخريطة', 'The map'), it('', 'globe', L('الدول', 'Countries'), L('العراق أو الخليج أو أوربا أو الكل', 'Iraq, the Gulf, Europe or all'), () => a.setPop('region')), it('', 'eye', L('إظهار وإخفاء', 'Show and hide'), L('المصافي والحقول والآبار والأسماء', 'Refineries, fields, wells, names'), () => a.setPop('show')), it('', 'dark', dark ? L('خريطة الأرض', 'Map of the earth') : L('خريطة سوداء', 'Black map'), dark ? L('التضاريس وضوء الشمس', 'Terrain and sunlight') : L('الخطوط أوضح، وبيانات أقل', 'Clearer lines, less data'), () => this.dark(!dark)), it('lens', 'net', L('حالة الخطوط وألوانها', 'Status and colours of the lines'), L('عامل ومقترح ومتوقف، ولوّن حسب القطر', 'Working, planned, idle; colour by diameter')), it('layers', 'layers', L('الطبقات', 'Layers'), L('كهرباء ومياه وموانئ وطرق', 'Power, water, ports and roads')), it('', 'tilt', L('إمالة المشهد', 'Tilt the view'), L('من فوق أو من جانب', 'From above or from the side'), () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), document.fullscreenEnabled && it('', 'full', L('ملء الشاشة', 'Full screen'), L('الخريطة وحدها', 'Nothing but the map'), () => this.full())),
       part(L('أدوات', 'Tools'), it('', 'ruler', L('قِس المسافة', 'Measure a distance'), L('بين أي نقطتين أو أكثر', 'Between any two points or more'), () => a.measure([])), it('', 'me', L('موقعي', 'Where I am'), L('وأقرب أنبوب إليك', 'And the pipeline nearest to you'), () => this.me()), it('', 'tour', L('جولة سريعة', 'Quick tour'), L('ست محطات في دقيقة', 'Six stops in a minute'), () => this.tour()), it('poster', 'poster', L('ملصق', 'Poster'), L('صورة جاهزة للنشر', 'A picture ready to post')), it('saved', 'save', L('محفوظاتك', 'Your saved places'), L('على هذا الجهاز فقط', 'On this device only')), it('', 'globe', L('English', 'العربية'), L('The whole atlas in English', 'الأطلس كله بالعربية'), () => this.speak(L('en', 'ar') as Lang)), it('about', 'info', L('الأرقام والمصادر', 'Figures and sources'), L('من أين جاءت البيانات', 'Where the data comes from')))] };
   }
   /** the parts of the lens column that do not fit above the map on a phone */
@@ -313,7 +326,7 @@ export class UI {
       { t: L('ليل الجنوب لا يظلم', 'The south has no dark night'), p: L(`أحرق العراق ${n1(c.fl[10])} مليار متر مكعب من الغاز في 2025. كل شعلة هنا موقع رصدته الأقمار الصناعية.`, `Iraq burned ${n1(c.fl[10])} billion cubic metres of gas in 2025. Every flame here is a site seen by satellites.`), go: () => { a.flareYear = 10; a.setLens('flares', false); a.scene.setHour(22); cam.flyTo({ lon: 47.4, lat: 30.7, range: 420 * small, tilt: 1.05, heading: 0.2 }); } },
       { t: L('عمالقة الإنتاج', 'Giants of production'), p: L('أعلى الأعمدة في الخليج: الغوار نفطًا، وبارس الجنوبي وحقل الشمال غازًا.', 'The tallest columns stand in the Gulf: Ghawar for oil, South Pars and the North Field for gas.'), go: () => { a.setLens('prod', false); a.scene.setHour(17); cam.flyTo({ lon: 50.3, lat: 26.6, range: 1900 * small, tilt: 1.05, heading: 0.3 }); } },
       { t: L('إلى الصين والهند', 'To China and India'), p: L(`${big(e.total.bpd)} برميل في اليوم غادرت العراق في ${e.year}، وأكثر من نصفها ذهب إلى بلدين.`, `${big(e.total.bpd)} barrels a day left Iraq in ${e.year}, and more than half went to two countries.`), go: () => { a.setLens('exports', false); a.scene.setHour(15.5); cam.flyTo({ lon: 78, lat: 20, range: 10800 * small, tilt: 0.35, heading: 0 }); } },
-      { t: L('جرّب بنفسك', 'Now you'), p: L('حرّك الشمس، واضغط أي خط، ثم حلّق على طوله.', 'Move the sun, touch any line, then fly along it.'), go: () => { a.setLens('net', false); a.scene.setHour(16.6); cam.flyTo({ lon: 46.6, lat: 31.6, range: 2350 * small, tilt: 0.62, heading: 0 }); } },
+      { t: L('جرّب بنفسك', 'Now you'), p: L('حرّك الشمس، واضغط أي خط، ثم حلّق على طوله.', 'Move the sun, touch any line, then fly along it.'), go: () => { a.setLens('net', false); a.scene.setHour(16.6); cam.flyTo(a.homeView); } },
     ];
   }
   tour() { this.app.startTour(); this.goStop(0); }

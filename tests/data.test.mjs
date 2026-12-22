@@ -22,6 +22,19 @@ test('pipeline columns have one entry per line', () => {
   assert.match(P.s, /^[012]+$/); assert.match(P.l, /^[0-4]+$/); assert.match(P.q, /^[012]+$/);
   assert.ok(P.y.every((y) => !y || (y > 1850 && y < 2060)));
 });
+test('each region has its own lines, whole and under the same numbers', async () => {
+  const REG = JSON.parse(await readFile(new URL('../app/src/regions.json', import.meta.url))), F = await loadJson('fac');
+  for (const r in REG) if (REG[r].cc.length) {
+    const p = await loadJson('pipes-' + r), f = await loadJson('fac-' + r), g = await loadPack('net1-' + r), cs = REG[r].cc.map((c) => P.cc.indexOf(c)).filter((c) => c >= 0), drawn = new Map(), world = new Map();
+    assert.equal(p.km.length, P.km.length); assert.equal(f.k.length, F.k.length);
+    P.c.forEach((c, i) => { if (c.some((x) => cs.includes(x))) assert.notEqual(p.l[i], '9', `${r}: ${i}`); });
+    for (let i = 0; i < p.km.length; i++) if (p.l[i] !== '9') { assert.equal(p.km[i], P.km[i]); assert.equal(p.n[i], P.n[i]); assert.deepEqual(p.c[i], P.c[i]); } else assert.ok(!p.km[i] && !p.c[i].length && !p.n[i]);
+    for (let i = 0; i < f.k.length; i++) if (f.k[i] !== '-') { assert.equal(f.k[i], F.k[i]); assert.equal(f.n[i], F.n[i]); }
+    for (const [m, x] of [[drawn, g], [world, N]]) { let k = 0; for (let j = 0; j < x.n.length; j++) { k += x.f[j]; m.set(k, (m.get(k) ?? 0) + x.n[j]); } }
+    for (const [i, n] of world) assert.equal(drawn.get(i), p.l[i] === '9' ? undefined : n, `${r}: ${i}`);
+  }
+  const q = await loadJson('pipes-irq'), s = await loadJson('fac-irq'); for (const it of C.iraq.items) { for (const i of it.p ?? []) assert.notEqual(q.l[i], '9', it.id); for (const i of it.f ?? []) assert.notEqual(s.k[i], '-', it.id); }
+});
 test('drawn geometry matches the lines it belongs to', () => {
   const xy = coords(N, N.scale[0]), len = new Float64Array(P.km.length); let f = 0, o = 0;
   for (let k = 0; k < N.n.length; k++) {

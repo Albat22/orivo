@@ -1,5 +1,4 @@
 import type { App } from '../app';
-import { HOME } from '../app';
 import { clamp, distKm, lerp } from '../core/geo';
 import { L } from '../core/lang';
 import { inOut } from '../globe/camera';
@@ -68,11 +67,12 @@ export class Intro {
     const { scene, atlas } = app, cam = scene.cam, small = app.phone() ? 1.35 : 1, P = app.store.pipes, { el } = this;
     // Basra stands on the side where the name ends
     cam.set({ lon: 20, lat: 12, range: 17500 * small, tilt: 0, heading: 0 }); scene.setHour(2.4, true); scene.labels.opacity = 0; atlas.revealFrom(...BASRA, 0);
-    const road = cam.route({ ...HOME, range: HOME.range * small }), art = svg('svg', { id: 'spark' }), count = h('p', { id: 'count' }, h('b', null, '0'), ` ${L('كم من خطوط النفط والغاز', 'km of oil and gas lines')}`), said = count.firstChild as HTMLElement;
+    const road = cam.route(app.homeView), art = svg('svg', { id: 'spark' }), count = h('p', { id: 'count' }, h('b', null, '0'), ` ${app.store.region.id === 'irq' ? L('كم من أنابيب النفط والغاز في العراق', 'km of oil and gas pipelines in Iraq') : L('كم من خطوط النفط والغاز', 'km of oil and gas lines')}`), said = count.firstChild as HTMLElement;
     el.append(art, count, h('small.skip', null, app.phone() ? L('المس الشاشة للتخطي', 'Tap to skip') : L('اضغط أي مكان للتخطي', 'Click anywhere to skip')));
     // kilometres of the lines on show whose middle lies within each 100 km of Basra
-    const sum = new Float64Array(202); P.km.forEach((v, i) => { if (!app.look.life[+P.l[i]]) return; const b = P.bb[i]; sum[Math.min(200, Math.ceil(distKm(...BASRA, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) / 100))] += v; }); for (let i = 1; i < 202; i++) sum[i] += sum[i - 1];
-    const km = (r: number) => { const x = clamp(r / 100, 0, 200), i = Math.floor(x); return lerp(sum[i], sum[i + 1], x - i); };
+    // Iraq alone is lit within a thousand kilometres, the world within twenty thousand
+    const wide = app.store.region.id === 'irq' ? 11 : 200, step0 = wide === 11 ? 10 : 100, sum = new Float64Array(202); P.km.forEach((_, i) => { if (!app.look.life[+P.l[i]]) return; const v = app.store.inside(i, null); const b = P.bb[i]; sum[Math.min(200, Math.ceil(distKm(...BASRA, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) / step0))] += v; }); for (let i = 1; i < 202; i++) sum[i] += sum[i - 1];
+    const km = (r: number) => { const x = clamp(r / step0, 0, 200), i = Math.floor(x); return lerp(sum[i], sum[i + 1], x - i); };
     let t = 0, last = 0, from: DOMPoint | null = null, go: ((k: number) => void) | null = null, inside = false, over = false;
     scene.start(); el.classList.add('open'); cam.follow = () => {};
     return new Promise((end) => {
@@ -93,7 +93,7 @@ export class Intro {
         if (go) go(inOut(seg(t, 0.7, 1.7)));
         road.at(inOut(seg(t, 0.75, 5.3)));
         scene.setHour(lerp(2.4, 16.6, soft(seg(t, 1.9, 5.2))), true);
-        const x = seg(t, 1.12, 3.9), r = 20100 * Math.pow(x, 2.5) + 420 * x; atlas.revealFrom(...BASRA, r, lerp(620, 90, x));
+        const x = seg(t, 1.12, 3.9), r = wide * 100 * Math.pow(x, wide === 11 ? 1.3 : 2.5) + 420 * x; atlas.revealFrom(...BASRA, r, lerp(wide === 11 ? 160 : 620, 90, x));
         said.textContent = num(Math.round(km(r))); count.style.opacity = String(seg(t, 1.12, 1.5) * (1 - seg(t, 4.1, 4.5)));
         scene.labels.opacity = seg(t, 4.2, 5.2); this.comet(art, from, cam.project(BASRA[0], BASRA[1]), t);
         if (t > 4.15 && !inside) { inside = true; el.classList.add('late'); enter(); }

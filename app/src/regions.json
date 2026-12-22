@@ -1,0 +1,6 @@
+{
+  "irq": { "ar": "العراق", "en": "Iraq", "of": "Iraq", "view": [44.2, 32.7, 1500, 0.5], "cc": ["IRQ"] },
+  "gulf": { "ar": "الخليج", "en": "The Gulf", "of": "the Gulf", "note": ["السعودية والكويت والإمارات وقطر والبحرين وعُمان", "Saudi Arabia, Kuwait, the UAE, Qatar, Bahrain and Oman"], "view": [49.5, 24.6, 2500, 0.45], "cc": ["SAU", "KWT", "ARE", "QAT", "BHR", "OMN"] },
+  "eur": { "ar": "أوربا", "en": "Europe", "of": "Europe", "note": ["دول أوربا بلا روسيا وتركيا", "Without Russia and Türkiye"], "view": [14, 50.5, 4700, 0.3], "cc": ["ALB", "AUT", "BEL", "BGR", "BIH", "BLR", "CHE", "CYP", "CZE", "DEU", "DNK", "ESP", "EST", "FIN", "FRA", "GBR", "GRC", "HRV", "HUN", "IRL", "ISL", "ITA", "KOS", "LIE", "LTU", "LUX", "LVA", "MCO", "MDA", "MKD", "MLT", "MNE", "NLD", "NOR", "POL", "PRT", "ROU", "SRB", "SVK", "SVN", "SWE", "UKR"] },
+  "all": { "ar": "كل الدول", "en": "All countries", "of": "", "note": ["خطوط العالم كله", "The lines of the whole world"], "view": [46.6, 31.6, 2350, 0.62], "cc": [] }
+}

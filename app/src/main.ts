@@ -2,7 +2,8 @@ import './core/geo';
 import { Scene } from './scene';
 import { Store } from './store';
 import { Atlas } from './atlas';
-import { App, HOME } from './app';
+import { App } from './app';
+import { regionIn } from './regions';
 import { L, keptLang, setLang } from './core/lang';
 import { dropBareCopies, progress } from './core/pack';
 import { UI } from './ui/ui';
@@ -14,7 +15,8 @@ const intro = new Intro();
 
 async function boot() {
   const said = /[#&]lang=(ar|en)\b/.exec(location.hash)?.[1] as 'ar' | 'en' | undefined, want = said ?? keptLang();
-  progress.total = want === 'en' ? 2.31e6 : 2.28e6; progress.on = () => intro.progress(0.96 * Math.min(1, progress.done / progress.total));
+  const heavy = { irq: 0.09e6, gulf: 0.13e6, eur: 0.1e6, all: 0.73e6 };   // the lines of each region, see tools/build_data.py
+  progress.total = (want === 'en' ? 1.58e6 : 1.55e6) + heavy[regionIn(location.hash)]; progress.on = () => intro.progress(0.96 * Math.min(1, progress.done / progress.total));
   if (want === 'en') await setLang('en').catch(() => {});   // without its dictionary the atlas still opens, in Arabic
   let scene: Scene;
   try { scene = new Scene($<HTMLCanvasElement>('#map canvas')); }
@@ -23,7 +25,7 @@ async function boot() {
   const text = 'شبكة Abc 123', fonts = Promise.all(["500 20px 'Reem Kufi Variable'", "600 20px 'Reem Kufi Variable'", "400 14px 'Readex Pro Variable'", "300 14px 'Readex Pro Variable'"].map((f) => document.fonts.load(f, text))).catch(() => {});
   fonts.then(() => $('#intro').classList.add('typed'));
   await dropBareCopies();
-  await Promise.all([store.boot(), scene.terrain.load(), fonts, scene.terrain.image('day-world')]);
+  await Promise.all([store.boot(regionIn(location.hash)), scene.terrain.load(), fonts, scene.terrain.image('day-world')]);
   await atlas.base();
   app.setShow({});
   const ui = new UI(app);
@@ -38,7 +40,7 @@ async function boot() {
   ui.steps();
   if (!quiet) await Promise.race([new Promise((r) => setTimeout(r, 1500)), scene.terrain.image('night-world')]);
   intro.progress(1); await intro.ready;
-  if (quiet) { if (!linked) cam.set({ ...HOME, range: HOME.range * (app.phone() ? 1.35 : 1) }); scene.start(); intro.short(enter, cam.reduced); }
+  if (quiet) { if (!linked) cam.set(app.homeView); scene.start(); intro.short(enter, cam.reduced); }
   else await intro.play(app, enter);
   cam.onUser = () => { if (app.tour) app.stopTour(); };
   scene.terrain.image('day-gulf');

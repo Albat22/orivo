@@ -24,6 +24,9 @@ def save(name, data):
     (OUT / (name + '.z')).write_bytes(z)
     print(f'{name + ".z":18}{len(data) / 1e6:8.2f} MB -> {len(z) / 1e3:8.1f} KB')
 
+KEPT = {}   # what was saved under these names is cut up by region at the end
+def keep(name, data): KEPT[name] = data; save(name, data)
+
 def pack(sections):
     head, body, off = {}, [], 0
     for k, a in sections.items():
@@ -95,9 +98,9 @@ for f in shut: f['l'] = 'disused'
 # One pipe listed twice: OpenStreetMap draws the Erbil–Duhok gas line as working, GEM still has the same ground under construction. It was inaugurated on
 # 28 October 2025 (Shafaq News, Kurdistan24), and its builder gives 36 inches. The last feature takes the free place, so links to all the others keep working
 spot = lambda ok: next(i for i, f in enumerate(F) if ok(f))
-keep, twin = spot(lambda f: f['t'].get('name') == 'Erbil - Duhok Gas Pipeline'), spot(lambda f: f['g'] and GEM[f['g'][0]]['pid'] == 'P4053')
+kept, twin = spot(lambda f: f['t'].get('name') == 'Erbil - Duhok Gas Pipeline'), spot(lambda f: f['g'] and GEM[f['g'][0]]['pid'] == 'P4053')
 gone = F[twin]; F[twin] = F.pop()
-F[keep].update(src='both', g=gone['g']); GEM[gone['g'][0]].update(st='operating', y='2025', dia='36 in', also=['Shafaq News — KRG inaugurates Erbil–Duhok gas pipeline (2025)', 'https://www.shafaq.com/en/Kurdistan/KRG-inaugurates-590M-Erbil-Duhok-gas-pipeline'])
+F[kept].update(src='both', g=gone['g']); GEM[gone['g'][0]].update(st='operating', y='2025', dia='36 in', also=['Shafaq News — KRG inaugurates Erbil–Duhok gas pipeline (2025)', 'https://www.shafaq.com/en/Kurdistan/KRG-inaugurates-590M-Erbil-Duhok-gas-pipeline'])
 # Figures GEM lacks, or gives for a whole project whose parts differ, each with the page that has it: the card lists that page beside GEM
 for pid, new, page in (
     ('P5240', {'cap': '1,000,000.00 bpd', 'boed': 1e6}, ['The National — Iraq and Jordan revisit the pipeline plan (2026)', 'https://www.thenationalnews.com/news/mena/2026/07/16/syria-iraq-oil-pipeline-hormuz/']),
@@ -155,6 +158,7 @@ for i, f in enumerate(F):
             coarse.append(q); pf_coarse.append(i); pd_coarse.append(d)
 print('points: source', sum(len(a) // 2 for f in F for a in f['p']), 'full', sum(map(len, full)), 'coarse', sum(map(len, coarse)), 'paths', len(full), len(coarse))
 u32, i8, u8 = (lambda a: np.array(a, np.uint32)), (lambda a: np.array(a, np.int8)), (lambda a: np.array(a, np.uint8))
+NETS = {'net1': (full, 1e5, pf_full, pd_full), 'net0': (coarse, 1e3, pf_coarse, pd_coarse)}
 save('net1', lines_pack(full, 1e5, {'f': u32(np.diff(pf_full, prepend=0)), 'd': i8(pd_full)}))
 save('net0', lines_pack(coarse, 1e3, {'f': u32(np.diff(pf_coarse, prepend=0)), 'd': i8(pd_coarse)}))
 
@@ -169,13 +173,13 @@ for i, n in enumerate(names):
 once = collections.Counter(f['g'][0] for f in F if f['g'])
 stated = {i: v for i, f in enumerate(F) if f['q'] != 'accurate' and len(f['g']) == 1 and once[f['g'][0]] == 1 and (v := GEM[f['g'][0]].get('len')) and abs(v - f['km']) > max(2, f['km'] * .03)}
 size = [size_of(f) for f in F]; whole = lambda v: [int(x) if x == int(x) else x for x in v]
-save('pipes', {
+keep('pipes', {
     'cc': ccs,
     's': ''.join(str(SUB[f['s']]) for f in F), 'l': ''.join(str(LIFE[f['l']]) for f in F),
     'q': ''.join(str(QUAL[f['q']]) for f in F), 'src': ''.join(str(SOURCE[f['src']]) for f in F),
     'off': ''.join('1' if re.search('underwater|offshore|subsea', f['t'].get('location', '')) else '0' for f in F),
     'km': [round(f['km'], 1) for f in F], 'len': {i: round(v, 1) for i, v in stated.items()}, 'y': [year_of(f) for f in F],
-    'w': [round(weight_of(f) * 100) for f in F],
+    'w': [round(weight_of(f) * 100) for f in F], 'sized': round(100 * sum(f['km'] for f, (u, v) in zip(F, map(size_of, F)) if v) / sum(f['km'] for f in F)),
     'din': {i: whole(v) for i, (u, v) in enumerate(size) if v and u == 'in'}, 'dmm': {i: whole(v) for i, (u, v) in enumerate(size) if v and u == 'mm'},
     'c': [[cci[c] for c in f['cc']] for f in F],
     'ck': {i: [round(f['ck'].get(c, 0), 1) for c in f['cc']] for i, f in enumerate(F) if len(f['cc']) > 1},
@@ -185,7 +189,7 @@ save('pipes', {
     'g': {i: f['g'] for i, f in enumerate(F) if f['g']},
     'pid': [g['pid'] for g in GEM],
 })
-save('pipes-more', {
+keep('pipes-more', {
     'gem': [{k: v for k, v in g.items() if v not in ('', None)} for g in GEM],
     't': {i: {k: v for k, v in f['t'].items() if k != 'man_made'} for i, f in enumerate(F) if set(f['t']) - {'man_made'}},
     'w': {i: f['w'][:4] for i, f in enumerate(F) if f['w']}, 'wn': {i: f['wn'] for i, f in enumerate(F) if f['wn'] > 1},
@@ -219,7 +223,7 @@ def fuel(x):
     if S and S <= {'oil'}: return 1
     if S and S <= {'gas', 'gas and condensate'}: return 2
     return {'oil': 1, 'gas': 2}.get(x['s'], 3)
-save('fac', {   # kind '-': nothing to do with oil or gas; it keeps its place, so links to the others go on working
+keep('fac', {   # kind '-': nothing to do with oil or gas; it keeps its place, so links to the others go on working
     'k': ''.join('-' if x['o'] in other else str(KIND.index(x['k'])) for x in FA), 's': ''.join(str({'': 3, 'oil': 0, 'gas': 1}[x['s']]) for x in FA),
     'f': ''.join(str(fuel(x)) for x in FA),
     'st': ''.join(str(FST.get(((x.get('g') or [{}])[0]).get('st', 'operating'), 4)) for x in FA),
@@ -228,15 +232,11 @@ save('fac', {   # kind '-': nothing to do with oil or gas; it keeps its place, s
     'p': {i: round(fprod(x), 3) for i, x in enumerate(FA) if fprod(x) > 0},
 })
 def ring(r, sc=1e5): return [round(v, 4) for v in undelta(r, sc).ravel().tolist()]
-save('fac-more', {
+keep('fac-more', {
     't': {i: {k: v for k, v in x['t'].items() if k not in ('name', 'name:ar', 'name:en')} for i, x in enumerate(FA)},
     'g': {i: x['g'] for i, x in enumerate(FA) if x.get('g')}, 'o': {i: x['o'] for i, x in enumerate(FA) if x['o']},
     'r': {i: [ring(r) for r in x['r']] for i, x in enumerate(FA) if x['r']}, 'src': ''.join(str(SOURCE[x['src']]) for x in FA),
 })
-w = undelta(fac['wells'], 1e5)
-order = np.lexsort((w[:, 0], np.floor(w[:, 1] * 4)))
-q = np.rint(w[order] * 1e5).astype(np.int64)
-save('wells', pack({'n': u32([len(w)]), 'xy': varint(np.diff(q, axis=0, prepend=np.zeros((1, 2), np.int64))), 's': u8(np.array(fac['wellSub'])[order])}))
 
 # ---------------------------------------------------------------- countries, borders, water lines
 W, B, A = load('world'), load('basemap'), load('admin1'); S = load('stats')
@@ -246,7 +246,7 @@ for f in shut:
     S['by_lifecycle_km']['active'] -= f['km']; S['by_lifecycle_km']['disused'] += f['km']; S['by_substance_active'][f['s']]['km'] -= f['km']
 k = gone['km']; S['by_country_km']['IRQ']['gas_inactive'] = round(S['by_country_km']['IRQ']['gas_inactive'] - k, 1); S['by_country_lines']['IRQ']['gas'] -= 1
 S['by_substance_all']['gas']['km'] -= k; S['by_substance_all']['gas']['features'] -= 1; S['by_lifecycle_km']['construction'] -= k; S['by_route_quality_km']['accurate']['gas'] -= k
-for src, d in (('gem', -k), ('osm', -F[keep]['km']), ('both', F[keep]['km'])): S['by_source_km'][src]['gas'] += d
+for src, d in (('gem', -k), ('osm', -F[kept]['km']), ('both', F[kept]['km'])): S['by_source_km'][src]['gas'] += d
 prod, fl = load('prod'), load('flares')
 po, pg = collections.Counter(), collections.Counter()
 for x in prod['fields']:
@@ -391,3 +391,62 @@ save('work', {**{k: work[k] for k in ('date', 'types', 'co', 'guide', 'guideSrc'
 g = np.frombuffer(raw('terrain.bin'), '<i2').reshape(401, 626)
 g = np.rint(np.where(g < 0, 0, g) / 6).astype(np.int16)
 save('dem', pack({'world': np.frombuffer(raw('world_dem'), np.uint8), 'gulf': np.diff(g, axis=1, prepend=np.int16(0)).astype(np.int16)}))
+
+# ---------------------------------------------------------------- one region at a time
+# The atlas opens with Iraq alone. Each region has the heavy files once more with only its own lines and sites in them; everything keeps its number, what is left out is blank
+REG = {k: v['cc'] for k, v in json.loads((ROOT / 'app/src/regions.json').read_text()).items() if v['cc']}
+ids = [c['a3'] for c in meta]
+RX = np.concatenate(rings); RC = np.repeat(np.array(rc), [len(r) for r in rings])
+def lands(pts):
+    """the country each point lies in or, at sea, the nearest one within 400 km"""
+    pts = np.asarray(pts, float); own = np.full(len(pts), -1)
+    odd = {}
+    for i, r in enumerate(rings):
+        a, b = r.min(0), r.max(0); k = np.flatnonzero((pts >= a).all(1) & (pts <= b).all(1))
+        if not len(k): continue
+        x0, y0 = r.T; x1, y1 = np.roll(r, 1, 0).T
+        for j in range(0, len(k), 400):
+            q = k[j:j + 400]; x, y = pts[q, 0][:, None], pts[q, 1][:, None]
+            with np.errstate(divide='ignore', invalid='ignore'): n = (((y0 > y) != (y1 > y)) & (x < (x1 - x0) * (y - y0) / (y1 - y0) + x0)).sum(1) % 2
+            for z in q[n == 1]: odd.setdefault(int(z), collections.Counter())[rc[i]] += 1
+    for z, n in odd.items(): own[z] = next((c for c, v in n.items() if v % 2), -1)
+    for z in np.flatnonzero(own < 0):
+        d = np.hypot((RX[:, 0] - pts[z, 0]) * math.cos(math.radians(pts[z, 1])), RX[:, 1] - pts[z, 1]); m = d.argmin()
+        if d[m] < 3.6: own[z] = RC[m]
+    return ['' if c < 0 else ids[c] for c in own]
+homeless = [i for i, f in enumerate(F) if not set(f['cc']) - {'SEA'}]
+of = [set(f['cc']) - {'SEA'} for f in F]
+for i, c in zip(homeless, lands([middle(F[i]) for i in homeless])): of[i] = {c}
+lone = [i for i in range(len(FA)) if not fc[i]]
+for i, c in zip(lone, lands([FA[i]['c'] for i in lone])): fc[i] = c
+item = content['iraq']['items']
+must = {'irq': (set(at) | {i for x in item for i in x['p']}, {i for x in item for i in x['f']})}
+only = lambda d, ok: {i: v for i, v in d.items() if i in ok}
+P0, M0, F0, G0 = (KEPT[k] for k in ('pipes', 'pipes-more', 'fac', 'fac-more'))
+for reg, ccs_ in REG.items():
+    more = must.get(reg, (set(), set())); cs = set(ccs_)
+    ok = {i for i, c in enumerate(of) if c & cs} | more[0]; fo = {i for i, c in enumerate(fc) if c in cs} | more[1]; gem = {g for i in ok for g in F[i]['g']}
+    line = lambda a, blank: [v if i in ok else blank for i, v in enumerate(a)]; text = lambda a, blank, on: ''.join(v if i in on else blank for i, v in enumerate(a))
+    save('pipes-' + reg, {**P0, **{k: text(P0[k], '9' if k == 'l' else '0', ok) for k in ('s', 'l', 'q', 'src', 'off')}, **{k: line(P0[k], 0) for k in ('km', 'y', 'w', 'bb')}, 'c': line(P0['c'], []),
+        **{k: only(P0[k], ok) for k in ('len', 'din', 'dmm', 'ck', 'n', 'e', 'g')}, 'pid': [p if g in gem else '' for g, p in enumerate(P0['pid'])]})
+    save('pipes-more-' + reg, {**M0, 'gem': [v if g in gem else 0 for g, v in enumerate(M0['gem'])], **{k: only(M0[k], ok) for k in ('t', 'w', 'wn', 'co')}})
+    for name, (paths, sc, pf, pd) in NETS.items():
+        k = [j for j, i in enumerate(pf) if i in ok]
+        save(f'{name}-{reg}', lines_pack([paths[j] for j in k], sc, {'f': u32(np.diff([pf[j] for j in k], prepend=0)), 'd': i8([pd[j] for j in k])}))
+    save('fac-' + reg, {'k': text(F0['k'], '-', fo), **{k: text(F0[k], '0', fo) for k in ('s', 'f', 'st')}, 'xy': [v if i // 2 in fo else 0 for i, v in enumerate(F0['xy'])], 'a': [v if i in fo else 0 for i, v in enumerate(F0['a'])], 'n': [v if i in fo else '' for i, v in enumerate(F0['n'])], 'e': only(F0['e'], fo), 'p': only(F0['p'], fo)})
+    save('fac-more-' + reg, {**{k: only(G0[k], fo) for k in ('t', 'g', 'o', 'r')}, 'src': text(G0['src'], '0', fo)})
+    print(reg, len(ok), 'lines', len(fo), 'sites')
+# with Iraq alone, the names of small places and the finer rivers and coasts are those of Iraq and just around it
+b = raw('places.bin'); n = struct.unpack_from('<I', b)[0]; names, en = b[4 + n * 7:].decode().split('\n'), raw('places-en').decode().split('\n')
+inside = lambda x, y: 38.3 < 34 + x / 65535 * 26 < 49.4 and 28.6 < 22 + y / 65535 * 16 < 37.8
+k = [i for i in range(n) if inside(*struct.unpack_from('<HH', b, 4 + i * 7))]
+save('places-irq', struct.pack('<I', len(k)) + b''.join(b[4 + i * 7:11 + i * 7] for i in k) + '\n'.join(names[i] for i in k).encode())
+save('places-en-irq', '\n'.join(en[i] if i < len(en) else '' for i in k).encode())
+k = [i for i in range(len(ln)) if not first(i) and ln[i][:, 0].max() > 37 and ln[i][:, 0].min() < 51 and ln[i][:, 1].max() > 27.5 and ln[i][:, 1].min() < 39]
+save('lines1-irq', lines_pack([ln[i] for i in k], 1e4, {'k': u8([lk[i] for i in k])}))
+
+w = undelta(fac['wells'], 1e5)
+order = np.lexsort((w[:, 0], np.floor(w[:, 1] * 4)))
+q = np.rint(w[order] * 1e5).astype(np.int64)
+own = lands(q / 1e5)
+save('wells', pack({'r': u8([next((k + 1 for k, c in enumerate(REG.values()) if o in c), 0) for o in own]), 'n': u32([len(w)]), 'xy': varint(np.diff(q, axis=0, prepend=np.zeros((1, 2), np.int64))), 's': u8(np.array(fac['wellSub'])[order])}))

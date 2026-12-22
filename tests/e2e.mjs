@@ -11,11 +11,13 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const BASRA = '#v=47.6,30.6,2350,0.60,0.00', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** `calm`: for the parts that look at the panels and not at the picture. Without a graphics card drawing a million kilometres of line takes most of the time, so the lines are not drawn there */
 const calm = (p) => p.waitForFunction(() => window.ORIVO?.ready, null, { timeout: 40000 }).then(() => p.evaluate(() => { ORIVO.scene.objects.splice(0); ORIVO.scene.quality = 0.25; ORIVO.scene.resize(); }));
-async function open(hash = BASRA, { base: at = base, still = false, ...opt } = {}) {
+async function open(hash = BASRA, { base: at = base, still = false, asIs = false, ...opt } = {}) {
   const ctx = opt.ctx ?? await browser.newContext({ viewport: { width: 1000, height: 640 }, ...opt }), p = await ctx.newPage(), bad = [];
   p.on('pageerror', (e) => bad.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text())) bad.push(m.text()); });
   p.on('response', (r) => { if (r.url().startsWith(at) && r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
+  // most parts are about the whole world; `start` and `region` are about what a visitor meets
+  if (/v=/.test(hash) && !/[&#]r=/.test(hash) && !asIs) hash += '&r=all';
   await p.goto(at + hash); await p.waitForFunction(() => window.ORIVO && !document.body.classList.contains('booting'), null, { timeout: 40000 });
   await p.evaluate(() => { ORIVO.scene.quality = 0.5; ORIVO.scene.resize(); }); if (still) await calm(p);
   return { p, ctx, bad, js: (f, a) => p.evaluate(f, a), until: (f, a, timeout = 25000) => p.waitForFunction(f, a, { timeout }) };
@@ -46,6 +48,30 @@ const parts = {
     const two = await open(hash); assert.deepEqual(await two.js(() => [ORIVO.app.look.subs, ORIVO.app.kinds.some(Boolean)]), [[true, false, true], false], 'a link keeps the switches');
     const old = await open('#v=46.600,31.600,2350,0.62,0.00&f=10000000001110&n=001'); assert.deepEqual(await old.js(() => [ORIVO.app.look.subs.every(Boolean), ORIVO.app.look.lines, ORIVO.app.kinds.some(Boolean)]), [true, true, false], 'an address left by the version with wells opens the new start');
     assert.deepEqual([...bad, ...two.bad, ...old.bad], []);
+  },
+  async region() {
+    // the atlas opens with Iraq alone and asks for nothing of the rest; the Gulf, Europe or everything is one choice away
+    const asked = [], ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    ctx.on('request', (r) => { const m = /data\/([\w-]+)\.z/.exec(r.url()); if (m) asked.push(m[1]); });
+    const { p, bad, js, until } = await open('', { ctx }); await until(() => ORIVO.ready); const HEAVY = ['pipes', 'net0', 'net1', 'fac', 'places', 'lines1'];
+    assert.deepEqual(HEAVY.filter((n) => asked.includes(n)), [], 'nothing of the world is loaded'); assert.ok(HEAVY.every((n) => asked.includes(n + '-irq')), asked.join());
+    const lands = () => js(() => { const s = ORIVO.store, P = s.pipes, n = new Set(); let k = 0; for (let i = 0; i < P.km.length; i++) if (s.has(i)) { k++; for (const c of P.c[i]) n.add(P.cc[c]); } return [k, [...n]]; });
+    const irq = await lands(); assert.ok(irq[1].includes('IRQ') && !irq[1].includes('USA') && !irq[1].includes('ARE')); assert.match(await js(() => location.hash || ORIVO.app.hash()), /r=irq/);
+    const pick = async (id) => { await p.tap('#fuel .region'); await p.waitForSelector('#pop[data-p=region] .regions'); assert.ok(!/أخف|أثقل/.test(await p.textContent('#pop'))); await p.tap(`.regions [data-r=${id}]`); await until((r) => ORIVO.store.region.id === r && !ORIVO.app.coming && !document.querySelector('#pop'), id); };
+    await pick('gulf'); const gulf = await lands(); assert.ok(['SAU', 'KWT', 'ARE', 'QAT', 'BHR', 'OMN'].every((c) => gulf[1].includes(c)) && !gulf[1].includes('DEU')); assert.match(await p.textContent('#fuel .region'), /الخليج/);
+    await until(() => !ORIVO.scene.cam.goal && ORIVO.scene.cam.lat < 28 && ORIVO.atlas.fine); assert.ok(await js(() => { let n = 0; for (let i = 0; i < ORIVO.store.pipes.km.length; i++) n += +ORIVO.atlas.fine.isShown(i) && !ORIVO.store.has(i); return n === 0; }));
+    // the address keeps the choice, also over a reload
+    await until(() => /r=gulf/.test(location.hash)); await p.reload(); await until(() => window.ORIVO?.ready); assert.equal(await js(() => ORIVO.store.region.id), 'gulf');
+    await pick('eur'); const eur = await lands(); assert.ok(eur[1].includes('DEU') && eur[1].includes('ITA') && !eur[1].includes('KWT')); assert.ok(!HEAVY.some((n) => asked.includes(n) && n !== 'places' && n !== 'lines1'));
+    // the file of Iraq brings Iraq back, a country outside offers its lines, and the search can go on in the whole world
+    await js(() => ORIVO.app.open('iraq')); await until(() => ORIVO.store.region.id === 'irq' && ORIVO.app.panel === 'iraq'); await js(() => ORIVO.app.close()); await sleep(300);
+    await js(() => ORIVO.app.select({ t: 'country', id: 'SAU' })); await until(() => document.querySelector('#bring')); await js(() => document.querySelector('#bring').click()); await until(() => ORIVO.store.region.id === 'gulf' && ORIVO.app.sel?.id === 'SAU' && !document.querySelector('#bring'));
+    await js(() => { ORIVO.app.close(); }); await pick('all'); const all = await lands(); assert.ok(all[0] > 26000 && all[1].includes('USA')); await until(() => ORIVO.atlas.fine);
+    // two choices in quick succession: the last one stands
+    await js(() => { ORIVO.app.setRegion('eur'); ORIVO.app.setRegion('irq'); }); await until(() => ORIVO.store.region.id === 'irq' && !ORIVO.app.coming); await sleep(1500); assert.deepEqual(await lands(), irq);
+    // an old address keeps what it showed
+    const c2 = await browser.newContext({ viewport: { width: 700, height: 460 } }), old = await open('#v=-95.00,35.00,3000,0.40,0.00', { ctx: c2, asIs: true }); assert.equal(await old.js(() => ORIVO.store.region.id), 'all');
+    assert.deepEqual([...bad, ...old.bad], []); return `${irq[0]} / ${gulf[0]} / ${eur[0]} / ${all[0]}`;
   },
   async show() {
     // what the map shows: the refineries go, everything but the lines goes, and the choice stays
