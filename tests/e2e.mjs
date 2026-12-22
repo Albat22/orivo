@@ -157,7 +157,13 @@ const parts = {
       }, [pid, lon, lat, range]);
       assert.ok(n > 300 && cut < n * 0.01, `${pid}: ${cut} of ${n} points along the line are covered or cut`); seen.push(`${cut}/${n}`);
     }
-    assert.deepEqual(bad, []); return seen.join(' ');
+    // the card gives a line one highest point, whatever detail the view has loaded
+    const told = []; for (const range of [9000, 60]) {
+      await js((range) => { ORIVO.app.select(null); ORIVO.scene.paused = false; ORIVO.scene.cam.set({ lon: 46.05, lat: 32.4, range }); }, range); await until(() => !ORIVO.scene.terrain.stream.pending);
+      await js(() => { const P = ORIVO.store.pipes; ORIVO.app.select({ t: 'pipe', i: +Object.keys(P.g).find((k) => P.g[k].some((g) => P.pid[g] === 'P0575')) }, false); });
+      await until(() => /أعلى/.test(document.querySelector('#at')?.textContent ?? '')); told.push(await js(() => document.querySelector('#at').textContent.match(/\d+/)[0]));
+    }
+    assert.equal(told[0], told[1]); assert.deepEqual(bad, []); return `${seen.join(' ')} · ${told[0]} m`;
   },
   async phone() {
     const { p, bad, js, until } = await open(BASRA, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -178,5 +184,6 @@ const parts = {
 let fail = 0;
 for (const n of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(parts)) {
   try { const r = await parts[n](); console.log('ok  ', n, r ?? ''); } catch (e) { fail++; console.log('FAIL', n, e.message.slice(0, 700)); }
+  await Promise.all(browser.contexts().map((c) => c.close()));   // a page left open keeps drawing and slows the parts after it
 }
 await browser.close(); srv.close(); process.exit(fail ? 1 : 0);

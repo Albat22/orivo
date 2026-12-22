@@ -1,5 +1,5 @@
 import { bearing, clamp, distKm, wrapLon } from './core/geo';
-import { Atlas, walk, type Sel } from './atlas';
+import { Atlas, spot, walk, type Sel } from './atlas';
 import type { Scene } from './scene';
 import type { Store } from './store';
 import { SECTIONS } from './sections';
@@ -254,11 +254,7 @@ export class Flight {
     this.speed = this.path.km / clamp(this.path.km / 14, 16, 75);
     this.look = clamp(this.path.km * 0.05, 1.5, 45); this.range = clamp(this.path.km * 0.11, 9, 95);
   }
-  at(s: number): [number, number] {
-    const { p, at } = this.path; s = clamp(s, 0, this.path.km);
-    let a = 0, b = at.length - 1; while (b - a > 1) { const m = (a + b) >> 1; at[m] <= s ? (a = m) : (b = m); }
-    const t = (s - at[a]) / (at[b] - at[a] || 1); return [p[a][0] + (p[b][0] - p[a][0]) * t, p[a][1] + (p[b][1] - p[a][1]) * t];
-  }
+  at(s: number) { return spot(this.path, s); }
   private dir(s: number) { const a = this.at(s - this.look * 0.3), b = this.at(s + this.look); return (bearing(...a, ...b) * Math.PI) / 180; }
   async begin() {
     const [lon, lat] = this.at(this.s); this.head = this.dir(this.s);

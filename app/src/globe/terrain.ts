@@ -198,9 +198,25 @@ export class Terrain {
       const h = this.geo.heights.get(this.geo.slot(z, x, y))!;
       return bil(h, 256, 256, (X * n - x) * 256 - 0.5, (Y * n - y) * 256 - 0.5);
     }
+    return this.base(lon, lat);
+  }
+  /** the same from the bundled model alone */
+  private base(lon: number, lat: number) {
     if (!this.hw.length) return 0;
     if (lon > 35 && lon < 60 && lat > 22 && lat < 38) return bil(this.hg, 626, 401, (lon - 35) * 25, (38 - lat) * 25);
     return bil(this.hw, 1441, 721, (lon + 180) * 4, (90 - lat) * 4);
+  }
+  /** Heights of the points of a line `km` long: at once from the bundled model, then exact ones, or null without a network. The exact ones come from
+   *  one level of detail chosen by the length of the line, never from whatever the view has loaded, so a line tells the same heights every time. */
+  along(p: [number, number][], km: number): { flat: number[]; exact: Promise<number[] | null> } {
+    const far = Math.max(...p.map((q) => Math.abs(q[1]))), l = clamp(Math.ceil(Math.log2((40075 * Math.cos(far * D2R) * 2 * p.length) / (256 * km))), 0, this.geo.maxZ), n = 2 ** l;
+    const got = new Map<string, Int16Array | null>(), need: Promise<unknown>[] = [];
+    const at = p.map(([lon, lat]) => {
+      const X = mercX(lon) * n, Y = mercY(lat) * n, x = Math.floor(X), y = Math.floor(Y), k = `${x}/${y}`;
+      if (!got.has(k)) { got.set(k, null); need.push(this.stream.heights(l, ((x % n) + n) % n, y).then((hs) => got.set(k, hs))); }
+      return { k, u: (X - x) * 256 - 0.5, v: (Y - y) * 256 - 0.5 };
+    });
+    return { flat: p.map(([lon, lat]) => Math.max(0, this.base(lon, lat))), exact: Promise.all(need).then(() => ([...got.values()].includes(null) ? null : at.map(({ k, u, v }) => bil(got.get(k)!, 256, 256, u, v)))) };
   }
   ground(lon: number, lat: number) { return Math.max(0, this.elevation(lon, lat)) * 0.001 * this.exag; }
 

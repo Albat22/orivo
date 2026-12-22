@@ -1,6 +1,6 @@
 // Written by tools/publish.mjs. The app shell is stored on install; data files are stored the first time they are used.
-const CACHE = 'orivo-ae0d4f2396';
-const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', ...["assets/index-BaHCbOhk.css","assets/index-HYll89Pe.js","assets/poster-DffKlovL.js","assets/readex-pro-arabic-wght-normal-DiwT_uOQ.woff2","assets/readex-pro-latin-wght-normal--ekFhJJC.woff2","assets/reem-kufi-arabic-wght-normal-DEc70LOo.woff2","assets/reem-kufi-latin-wght-normal-D4haMHFz.woff2","assets/tile.worker-CfrqHFY8.js"]];
+const CACHE = 'orivo-c8874b498f';
+const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', ...["assets/index-BaHCbOhk.css","assets/index-DJsGy7JO.js","assets/poster-CH5DYPqZ.js","assets/readex-pro-arabic-wght-normal-DiwT_uOQ.woff2","assets/readex-pro-latin-wght-normal--ekFhJJC.woff2","assets/reem-kufi-arabic-wght-normal-DEc70LOo.woff2","assets/reem-kufi-latin-wght-normal-D4haMHFz.woff2","assets/tile.worker-CfrqHFY8.js"]];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('orivo-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

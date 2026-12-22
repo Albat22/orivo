@@ -309,3 +309,9 @@ export function walk(paths: [number, number][][]): { p: [number, number][]; at: 
   const at = [0]; for (let i = 1; i < cur.length; i++) at.push(at[i - 1] + distKm(cur[i - 1][0], cur[i - 1][1], cur[i][0], cur[i][1]));
   return { p: cur, at, km: at[at.length - 1] ?? 0 };
 }
+/** the place `s` km into a walk */
+export function spot({ p, at, km }: ReturnType<typeof walk>, s: number): [number, number] {
+  s = clamp(s, 0, km);
+  let a = 0, b = at.length - 1; while (b - a > 1) { const m = (a + b) >> 1; at[m] <= s ? (a = m) : (b = m); }
+  const t = (s - at[a]) / (at[b] - at[a] || 1); return [p[a][0] + (p[b][0] - p[a][0]) * t, p[a][1] + (p[b][1] - p[a][1]) * t];
+}

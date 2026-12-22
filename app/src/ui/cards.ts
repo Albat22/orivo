@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { walk, type Sel } from '../atlas';
+import { spot, walk, type Sel } from '../atlas';
 import { FKIND, FKIND_AR, LIFE_AR, QUAL_AR, SUB_AR, type Company, type Gem, type IraqItem, type Srcs } from '../store';
 import { FACC } from '../atlas';
 import { SECTIONS } from '../sections';
@@ -101,17 +101,32 @@ async function pipe(app: App, i: number): Promise<Card> {
   };
 }
 
-/** elevation along the line, with a marker that follows the flight and can be dragged */
+/** heights along the line, with a marker that follows the flight and can be dragged */
 function profile(app: App, el: HTMLElement, w: ReturnType<typeof walk>, c: string, pipe: number) {
-  const N = 180, W = 356, H = 88, ter = app.scene.terrain, z: number[] = [];
-  for (let k = 0, j = 0; k < N; k++) { const s = (k / (N - 1)) * w.km; while (j < w.at.length - 2 && w.at[j + 1] < s) j++; const f = (s - w.at[j]) / (w.at[j + 1] - w.at[j] || 1), a = w.p[j], b = w.p[j + 1] ?? a; z.push(Math.max(0, ter.elevation(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))); }
-  const hi = Math.max(...z, 60), lo = Math.min(...z), X = (k: number) => (k / (N - 1)) * W, Y = (v: number) => H - 4 - ((v - Math.min(lo, 0)) / (hi - Math.min(lo, 0))) * (H - 22), d = z.map((v, k) => `${k ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
-  const line = svg('line', { y1: 0, y2: H, stroke: '#f4efe4', 'stroke-width': 1.2, opacity: 0 }), dot = svg('circle', { r: 4, fill: '#f4efe4', opacity: 0 }), done = svg('path', { d, fill: 'none', stroke: c, 'stroke-width': 2, pathLength: 1, 'stroke-dasharray': '1 1', 'stroke-dashoffset': 0 });
-  const g = svg('svg', { viewBox: `0 0 ${W} ${H + 2}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `مقطع الارتفاع: أعلى نقطة ${num(hi)} متر وأدناها ${num(lo)} متر` }, svg('path', { d: `${d}L${W} ${H}L0 ${H}Z`, fill: c, opacity: 0.16 }), svg('line', { x1: 0, x2: W, y1: H, y2: H, style: 'stroke:var(--line)' }), done, line, dot);
-  const cap = h('div.cap', null, h('span', null, '0 كم'), h('span', { id: 'at' }, `أعلى ارتفاع ${num(Math.max(...z))} م`), h('span', null, `${num(w.km)} كم`));
-  el.append(g, cap);
-  const show = (f: number) => { const k = clampI(Math.round(f * (N - 1)), N); for (const e of [line, dot]) e.setAttribute('opacity', '1'); line.setAttribute('x1', String(X(k))); line.setAttribute('x2', String(X(k))); dot.setAttribute('cx', String(X(k))); dot.setAttribute('cy', String(Y(z[k]))); cap.children[1].textContent = `كم ${num(f * w.km)} · ارتفاع ${num(z[k])} م`; };
-  let down = false;
+  const N = 360, W = 356, H = 88, p = Array.from({ length: N }, (_, k) => spot(w, (k / (N - 1)) * w.km)), said = app.store.pipes.km[pipe], km = Math.abs(said - w.km) < 1 + said * 0.02 ? said : w.km;
+  let z: number[] = [], top = 0, foot = 0;
+  const X = (k: number) => (k / (N - 1)) * W, Y = (v: number) => H - 4 - ((v - foot) / (top - foot)) * (H - 22), metres = (v: number) => `${num(Math.round(v))} م`;
+  const area = svg('path', { fill: c, opacity: 0.16 }), edge = svg('path', { fill: 'none', stroke: c, 'stroke-width': 2 }), line = svg('line', { y1: 0, y2: H, stroke: '#f4efe4', 'stroke-width': 1.2, opacity: 0 }), dot = svg('circle', { r: 4, fill: '#f4efe4', opacity: 0 });
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H + 2}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'مقطع الارتفاع على طول الخط' }, area, svg('line', { x1: 0, x2: W, y1: H, y2: H, style: 'stroke:var(--line)' }), edge, line, dot);
+  const at = h('span', { id: 'at' }); el.append(g, h('div.cap', null, h('span', null, '0 كم'), at, h('span', null, `${num(km)} كم`)));
+  const draw = (v: number[]) => {
+    z = v; top = Math.max(...z, 60); foot = Math.min(...z, 0);
+    const d = z.map((y, k) => `${k ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(y).toFixed(1)}`).join(''); edge.setAttribute('d', d); area.setAttribute('d', `${d}L${W} ${H}L0 ${H}Z`);
+  };
+  let held = -1, down = false;
+  const show = (f: number) => {
+    held = f; const k = clampI(Math.round(f * (N - 1)), N);
+    for (const e of [line, dot]) e.setAttribute('opacity', '1');
+    line.setAttribute('x1', String(X(k))); line.setAttribute('x2', String(X(k))); dot.setAttribute('cx', String(X(k))); dot.setAttribute('cy', String(Y(z[k]))); at.textContent = `كم ${num(Math.round(f * km))} · ارتفاع ${metres(z[k])}`;
+  };
+  // the bundled model draws the shape at once; the figure waits for the exact heights, so it never changes under the reader
+  const { flat, exact } = app.scene.terrain.along(p, w.km);
+  draw(flat);
+  exact.then((v) => {
+    if (v) draw(v);
+    const hi = Math.max(...z), say = `أعلى ارتفاع ${v ? '' : 'نحو '}${metres(hi)}`; g.setAttribute('aria-label', `مقطع الارتفاع: ${say}، وأدناه ${metres(Math.min(...z))}`);
+    if (held < 0) at.textContent = say; else show(held);
+  });
   const seek = (e: PointerEvent) => { const r = g.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); show(f); if (down) { if (!app.flight) app.fly(pipe); app.flight?.seek(f); } };
   g.addEventListener('pointerdown', (e) => { down = true; g.setPointerCapture((e as PointerEvent).pointerId); seek(e as PointerEvent); }); g.addEventListener('pointermove', (e) => seek(e as PointerEvent)); g.addEventListener('pointerup', () => (down = false));
   (el as any).follow = () => { const f = app.flight; if (f) show(f.s / f.path.km); };

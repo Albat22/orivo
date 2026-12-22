@@ -63,6 +63,7 @@ export class Streamer {
   private jobs = new Map<number, { kind: 'color' | 'geo'; z: number; x: number; y: number; key: string; src: Source }>();
   private busy = new Set<string>(); private failed = new Map<string, number>();
   private ready: { key: string; put: () => void }[] = [];
+  private asked = new Map<number, (hs: Int16Array | null) => void>();
   private id = 0; private errs = 0; private oks = 0;
   source: Source = EOX;
   onSource: () => void = () => {};
@@ -75,7 +76,16 @@ export class Streamer {
     }
   }
   get pending() { return this.jobs.size + this.ready.length; }
+  /** the heights of one tile, for a reader outside the view such as the profile of a line; null when it cannot be had */
+  heights(z: number, x: number, y: number): Promise<Int16Array | null> {
+    if (this.geo.has(z, x, y)) return Promise.resolve(this.geo.heights.get(this.geo.slot(z, x, y))!);
+    if (!this.online) return Promise.resolve(null);
+    const id = ++this.id;
+    return new Promise((ok) => { this.asked.set(id, ok); this.workers[id % this.workers.length].postMessage({ id, kind: 'geo', url: DEM.url(z, x, y), z, y }); });
+  }
   private done(m: any) {
+    const q = this.asked.get(m.id);
+    if (q) { this.asked.delete(m.id); q(m.hs ?? null); return; }
     const j = this.jobs.get(m.id);
     if (!j) return;
     this.jobs.delete(m.id);
