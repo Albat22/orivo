@@ -88,6 +88,12 @@ SOURCE = {'osm': 0, 'gem': 1, 'both': 2}
 # OpenStreetMap still draws the Iraqi end of the line across Saudi Arabia as working; it has been shut since 1990 (gem.wiki, IPSA)
 shut = [f for f in F if f['l'] == 'active' and 'العراقي السعودي' in f['t'].get('operator', '')]
 for f in shut: f['l'] = 'disused'
+# One pipe listed twice: OpenStreetMap draws the Erbil–Duhok gas line as working, GEM still has the same ground under construction. It was inaugurated on
+# 28 October 2025 (Shafaq News, Kurdistan24), and its builder gives 36 inches. The last feature takes the free place, so links to all the others keep working
+spot = lambda ok: next(i for i, f in enumerate(F) if ok(f))
+keep, twin = spot(lambda f: f['t'].get('name') == 'Erbil - Duhok Gas Pipeline'), spot(lambda f: f['g'] and GEM[f['g'][0]]['pid'] == 'P4053')
+gone = F[twin]; F[twin] = F.pop()
+F[keep].update(src='both', g=gone['g']); GEM[gone['g'][0]].update(st='operating', y='2025', dia='36 in')
 
 def year_of(f):
     g = GEM[f['g'][0]] if f['g'] else None
@@ -153,7 +159,7 @@ save('pipes', {
     'ck': {i: [round(f['ck'].get(c, 0), 1) for c in f['cc']] for i, f in enumerate(F) if len(f['cc']) > 1},
     'bb': [[round(v, 3) for v in f['bb']] for f in F],
     'n': {i: n for i, n in enumerate(names) if n},
-    'e': {i: e for i, e in enumerate(en) if e and e != names[i]},
+    'e': {i: e for i, e in enumerate(en) if e and re.sub(r'\W', '', e).lower() != re.sub(r'\W', '', names[i]).lower()},
     'g': {i: f['g'] for i, f in enumerate(F) if f['g']},
     'pid': [g['pid'] for g in GEM],
 })
@@ -200,6 +206,10 @@ W, B, A = load('world'), load('basemap'), load('admin1'); S = load('stats')
 for f in shut:
     for c, km in f['ck'].items():
         o = S['by_country_km'][c]; o[f['s']] = round(o[f['s']] - km, 1); o[f['s'] + '_inactive'] = round(o.get(f['s'] + '_inactive', 0) + km, 1)
+    S['by_lifecycle_km']['active'] -= f['km']; S['by_lifecycle_km']['disused'] += f['km']; S['by_substance_active'][f['s']]['km'] -= f['km']
+k = gone['km']; S['by_country_km']['IRQ']['gas_inactive'] = round(S['by_country_km']['IRQ']['gas_inactive'] - k, 1); S['by_country_lines']['IRQ']['gas'] -= 1
+S['by_substance_all']['gas']['km'] -= k; S['by_substance_all']['gas']['features'] -= 1; S['by_lifecycle_km']['construction'] -= k; S['by_route_quality_km']['accurate']['gas'] -= k
+for src, d in (('gem', -k), ('osm', -F[keep]['km']), ('both', F[keep]['km'])): S['by_source_km'][src]['gas'] += d
 prod, fl = load('prod'), load('flares')
 po, pg = collections.Counter(), collections.Counter()
 for x in prod['fields']:

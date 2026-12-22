@@ -68,11 +68,11 @@ export class Atlas {
     w *= 1 + 0.25 * this.sc.dark;
     if (this.fine) this.fine.visible = near;
     this.coarse.visible = !near;
-    for (const l of [this.coarse, this.fine]) if (l) { l.width = w; l.glow = 1 - 0.55 * smooth(2500, 12000, r); l.flow = r < 7000 ? 1 : 0; }
+    for (const l of [this.coarse, this.fine]) if (l) { l.width = w; l.glow = 1 - 0.55 * smooth(2500, 12000, r); l.flow = r < 7000 ? 1 : 0; l.join = near ? 0 : 2; }
     this.borders.width = r > 8000 ? 0.8 : 1;
     if (this.detail) { this.detail.alpha = 1 - smooth(800, 1500, r); this.borders.alpha = 1 - (this.look.dark ? 0.3 : 0.75) * this.detail.alpha; }
     const k = this.look.dark ? 1 - smooth(2000, 3200, r) : 1; if (k !== this.shore && (k % 1 === 0 || Math.abs(k - this.shore) > 0.04)) this.coast(k);
-    for (const s of this.secs.values()) if (s.line) s.line.width = w;
+    for (const s of this.secs.values()) if (s.line) { s.line.width = w; s.line.join = near ? 0 : 1e9; }
   }
 
   // ---- labels

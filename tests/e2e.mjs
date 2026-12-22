@@ -135,6 +135,30 @@ const parts = {
     const two = await open('#v=47.600,30.600,600,0.50,0.00&m=dark', { ctx }); assert.deepEqual(await two.js(() => [ORIVO.app.look.dark, localStorage.getItem('orivo.dark')]), [true, null], 'a shared link shows it without changing the choice');
     assert.deepEqual([...bad, ...two.bad], []); await ctx.close(); return `contrast ${day[2]} → ${black[2]}`;
   },
+  async joins() {
+    // a picked line lies where the data says, in one piece and above all the others: no cuts at its bends, nor at 30° north, where its points change chunk
+    const { bad, js, until } = await open('#v=46.05,32.5,330,0.00,0.00&m=dark', { viewport: { width: 900, height: 620 } }), seen = []; await until(() => ORIVO.ready);
+    for (const [pid, lon, lat, range] of [['P0575', 46.05, 32.5, 330], ['P0576', 48.425, 30, 12]]) {
+      const [n, cut] = await js(async ([pid, lon, lat, range]) => {
+        const { app, scene, store } = ORIVO, { cam, gl } = scene, i = +Object.keys(store.pipes.g).find((k) => store.pipes.g[k].some((g) => store.pipes.pid[g] === pid));
+        app.select({ t: 'pipe', i }, false); scene.paused = true; scene.quality = 1; scene.resize(); cam.set({ lon, lat, range, tilt: 0, heading: 0 });
+        for (let k = 0; k < 25; k++) { scene.frame(0.2, performance.now()); await new Promise((r) => setTimeout(r, 15)); }
+        const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(W * H * 4), objects = scene.objects.splice(0), names = scene.labels.draw; scene.labels.draw = () => {};
+        scene.frame(1e-4, performance.now()); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); scene.objects.push(...objects); scene.labels.draw = names;
+        let n = 0, cut = 0;
+        for (const path of store.paths(i)) for (let k = 1; k < path.length; k++) {
+          const [a, b] = [path[k - 1], path[k]].map(([x, y]) => cam.project(x, y, cam.groundAt(x, y))), m = Math.min(4000, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+          for (let s = 0; s < m; s++) {
+            const x = Math.round((a[0] + ((b[0] - a[0]) * s) / m) * scene.dpr), y = Math.round((a[1] + ((b[1] - a[1]) * s) / m) * scene.dpr); if (x < 3 || y < 3 || x > W - 4 || y > H - 4) continue;
+            n++; if (px[((H - 1 - y) * W + x) * 4] < 200) cut++;   // the oil colour is full red, a cut or a gas line above it is not
+          }
+        }
+        return [n, cut];
+      }, [pid, lon, lat, range]);
+      assert.ok(n > 300 && cut < n * 0.01, `${pid}: ${cut} of ${n} points along the line are covered or cut`); seen.push(`${cut}/${n}`);
+    }
+    assert.deepEqual(bad, []); return seen.join(' ');
+  },
   async phone() {
     const { p, bad, js, until } = await open(BASRA, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     assert.equal(await js(() => document.documentElement.scrollWidth), 390, 'nothing sticks out');

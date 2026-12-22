@@ -4,14 +4,18 @@ export const COMMON = `
 #define PI 3.14159265358979
 const float R = ${R.toFixed(4)};
 uniform mat4 uVP; uniform vec3 uEye; uniform vec3 uSun; uniform float uExag, uTime, uNight, uDark;
+// The built-in sine is off by up to 5e-5 on some graphics chips, which is 300 m on the ground. Everything that is placed on the map uses these:
+// sn for angles up to a right angle, sc for (sine, cosine) of angles up to half a turn
+float sn(float x){ float q = x * x; return x * (1. - q / 6. * (1. - q / 20. * (1. - q / 42. * (1. - q / 72. * (1. - q / 110. * (1. - q / 156.)))))); }
+vec2 sc(float x){ float a = sn(x * .5), b = sn(PI * .5 - abs(x * .5)); return vec2(2. * a * b, 1. - 2. * a * a); }
 `;
 
 /** Position relative to the eye of the point (d = dlon, dlat in radians) from an origin with frame E, N, U.
  *  Written with half-angle sines so that metre-sized offsets survive 32-bit floats. */
 export const GEO = `
 vec3 geoRel(vec2 d, float s0, float c0, vec3 E, vec3 N, vec3 U, vec3 oc, float h, out vec3 up){
-  float sl = sin(d.x), sh = sin(d.x * .5), sp = sin(d.y), sq = sin(d.y * .5);
-  float cphi = c0 * cos(d.y) - s0 * sp, k = 2. * sh * sh;
+  vec2 l = sc(d.x); float sh = sn(d.x * .5), sp = sc(d.y).x, sq = sn(d.y * .5), sl = l.x;
+  float cphi = c0 * (1. - 2. * sq * sq) - s0 * sp, k = 2. * sh * sh;
   float e = cphi * sl, n = sp + cphi * s0 * k, u = -2. * sq * sq - cphi * c0 * k;
   vec3 t = E * e + N * n + U * u;
   up = t + U;
@@ -49,7 +53,7 @@ float heightAt(vec2 tile, vec2 f, float z, float want, vec2 ll){
   }
   return acc + left * baseH(ll);
 }
-float mercY(float lat){ float s = sin(clamp(lat, -1.4844, 1.4844)); return .5 - log((1. + s) / (1. - s)) / (4. * PI); }
+float mercY(float lat){ float s = sn(clamp(lat, -1.4844, 1.4844)); return .5 - log((1. + s) / (1. - s)) / (4. * PI); }
 /** height in km, already exaggerated, for a point given in radians and seen from dist km */
 float liftKm(vec2 lonlat, float dist, float px){
   vec2 ll = lonlat * 180. / PI; ll.x = mod(ll.x + 180., 360.) - 180.;

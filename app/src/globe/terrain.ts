@@ -14,7 +14,7 @@ layout(location=3) in vec2 iL;            // longitude of the centre, wanted hei
 ${COMMON}${GEO}${HEIGHT}${ATMO}
 out vec2 vF; flat out vec3 vT; out vec3 vRel, vUp, vScat, vTrans; out vec2 vLL;
 void main(){
-  vec2 f = aP.xy; float s0 = sin(iC.w), c0 = cos(iC.w);
+  vec2 f = aP.xy, la = sc(iC.w), lo = sc(iL.x); float s0 = la.x, c0 = la.y;
   vec2 d; d.x = (f.x - .5) * 2. * iT.w;
   if (iT.z < 0.) {                         // polar cap: y runs from the mercator limit to the pole
     float s = iT.y; d.x = (f.x - .5) * PI * .5; d.y = mix(1.4844, PI * .5, s > 0. ? 1. - f.y : f.y) * s - iC.w;
@@ -24,7 +24,7 @@ void main(){
     d.y = 2. * atan(sh * sqrt((1. - T * T) * (1. - T0 * T0)) / (1. + T * T0));
   }
   vec2 ll = vec2(iL.x + d.x, iC.w + d.y), deg = ll * 180. / PI;
-  vec3 U = vec3(c0 * cos(iL.x), c0 * sin(iL.x), s0), E = vec3(-sin(iL.x), cos(iL.x), 0.), Nn = cross(U, E);
+  vec3 U = vec3(c0 * lo.y, c0 * lo.x, s0), E = vec3(-lo.x, lo.y, 0.), Nn = cross(U, E);
   float h = iT.z < 0. ? baseH(deg) : heightAt(iT.xy, f, iT.z, iL.y, deg);
   h = max(h, 0.) * .001 * uExag - aP.z * iT.w * R * .06;
   vRel = geoRel(d, s0, c0, E, Nn, U, iC.xyz, h, vUp);

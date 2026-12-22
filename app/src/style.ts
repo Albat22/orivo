@@ -49,4 +49,5 @@ export function restyle(s: Store, sets: LineSet[], k: Look) {
     const c = i === k.hot && k.colorBy === 'sub' ? SUBC[+p.s[i]] : colorOf(s, i, k.colorBy), pat = l === 1 ? 3 : l === 2 ? 1 : l > 2 ? 2 : 0;
     for (const L of sets) L.set(i, c, a, w, pat, l === 0 && on && a > 0.3 ? 1 : 0);
   }
+  for (const L of sets) L.raise(k.hot);
 }

@@ -38,6 +38,17 @@ test('drawn geometry matches the lines it belongs to', () => {
   assert.ok(Math.abs(total / km - 1) < 0.02, `${total} km drawn, ${km} km listed`);
   assert.ok(P.km.filter((k, i) => k > 5 && !len[i]).length === 0);
 });
+test('no pipe is listed twice', () => {
+  // a line of OpenStreetMap and one of GEM over the same points are one pipe, whatever each source says about its state
+  const xy = coords(N, N.scale[0]), at = new Map(), own = new Map(), both = new Map(); let f = 0, o = 0;
+  for (let k = 0; k < N.n.length; k++) {
+    f += N.f[k];
+    if (P.km[f] > 5) for (const q of new Set(Array.from({ length: N.n[k] }, (_, j) => `${P.s[f]} ${xy[(o + j) * 2].toFixed(4)} ${xy[(o + j) * 2 + 1].toFixed(4)}`))) { own.set(f, (own.get(f) ?? 0) + 1); at.set(q, (at.get(q) ?? new Set()).add(f)); }
+    o += N.n[k];
+  }
+  for (const s of at.values()) for (const a of s) if (P.src[a] === '0') for (const b of s) if (P.src[b] !== '0') both.set(`${a} ${b}`, (both.get(`${a} ${b}`) ?? 0) + 1);
+  assert.deepEqual([...both].filter(([k, n]) => { const [a, b] = k.split(' ').map(Number); return n > 2 && n > 0.8 * Math.max(own.get(a), own.get(b)); }).map(([k]) => k), []);
+});
 test('lengths inside countries never exceed the line', () => {
   for (const i in P.ck) assert.ok(P.ck[i].reduce((a, b) => a + b, 0) <= P.km[i] * 1.03 + 1, `line ${i}`);
 });

@@ -6,7 +6,7 @@ import { COMMON, HEIGHT } from '../globe/glsl';
 
 const PLACE = `
 uniform float uPx, uPR; uniform vec2 uView; uniform float uAlpha;
-vec3 upOf(vec2 l){ return vec3(cos(l.y) * cos(l.x), cos(l.y) * sin(l.x), sin(l.y)); }
+vec3 upOf(vec2 l){ vec2 a = sc(l.x), b = sc(l.y); return vec3(b.y * a.y, b.y * a.x, b.x); }
 `;
 /** icon outlines on a 24-unit grid, drawn once into a small atlas */
 export const ICONS: Record<string, string> = {
