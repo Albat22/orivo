@@ -4,22 +4,29 @@
 
 أطلس ثلاثي الأبعاد لخطوط النفط والغاز في العراق والخليج والعالم، على تضاريس حقيقية وتحت شمس حقيقية.
 
+*A 3D atlas of oil and gas pipelines in Iraq, the Gulf and the world, in Arabic and English.*
+
 **الموقع:** https://albat22.github.io/orivo/
 
 | | |
 |---|---|
-| **الشبكة** | 1.65 مليون كم من الخطوط. لوّنها حسب المادة أو الحالة أو دقة المسار أو سنة التشغيل |
+| **الشبكة** | 1.65 مليون كم من الخطوط. لوّنها حسب المادة أو القطر أو الحالة أو دقة المسار أو سنة التشغيل |
 | **المشاعل** | حرق الغاز موقعًا موقعًا من 2015 إلى 2025، على الأرض ليلًا |
 | **الصادرات** | إلى أين يذهب نفط البصرة |
 | **الإنتاج** | أعمدة بحجم إنتاج كل حقل |
 | **الزمن** | الشبكة وهي تنمو سنة بعد سنة |
 | **القادم** | ما هو قيد الإنشاء والمقترح |
 
+- **طول كل أنبوب وقطره وعرضه:** مع رسم للأنبوب بجانب شخص بمقياس واحد، وكم يتسع وهو ممتلئ. القطر معلن لـ63٪ من أطوال الخطوط، وما عداها يقول «غير معلن»، أو يعرض تقديرًا من كمية الضخ مكتوبًا أنه تقدير.
+- **أظهر وأخفِ:** المصافي والحقول والموانئ وبقية المنشآت والآبار والأسماء، كل نوع وحده، أو «الخطوط فقط».
+- **عربي وإنكليزي:** زر واحد يقلب الأطلس كله واتجاه الصفحة معه.
 - **حلّق على طول الخط:** الكاميرا تتبع أي أنبوب من بدايته إلى نهايته مع مقطع الارتفاع.
 - **الشمس:** مؤشر يغيّر الساعة، فتتبدل الظلال والغسق وأضواء المدن.
 - **خريطة سوداء:** زر واحد يطفئ صور الأقمار فتبرز الخطوط وحدها، وببيانات أقل.
+- **أدوات:** مسطرة للمسافات، وموقعك وأقرب أنبوب إليه (يبقى على جهازك)، وماذا يوجد في أي نقطة، وقائمة بكل الخطوط قابلة للترتيب.
+- **نزّل:** مسار أي خط لـ Google Earth أو GeoJSON، وقائمة الخطوط CSV، وصورة بمقاسات الأنبوب، وملصق للمشهد.
 - **شركات الأنابيب في العراق:** من صنع الأنابيب ومن مدّها ومن يشغّلها ويصونها ومن يفحصها. بطاقة كل خط عراقي تعرض شركاته مع المصدر، وتقول «غير معلن» أو «استنتاج» حيث يلزم.
-- ملف العراق، دليل الشركات، مقارنة بين بلدين، طبقات (كهرباء وماء وطرق ونقل وكابلات وبحر)، جولة، وملصق PNG جاهز للنشر.
+- ملف العراق، دليل الشركات، مقارنة بين بلدين، طبقات (كهرباء وماء وطرق ونقل وكابلات وبحر)، وجولة سريعة.
 - كل رابط يحفظ المشهد كما هو. يُثبَّت كتطبيق، ويعمل دون إنترنت بعد أول زيارة (ما عدا صور التقريب الشديد وتضاريسه).
 
 > **البيانات ناقصة بطبيعتها.** تأتي من مصادر مفتوحة قد يفوتها خط أو يتأخر تحديثها. لا تعتمد عليها في الحفر أو الملاحة أو قرارات السلامة.
@@ -36,7 +43,7 @@ npm run dev       # live development server
 npm test          # data and geometry checks
 npm run build     # type-check, build, and publish into the repository root
 npm run preview   # serve the published site on http://localhost:8300
-npm run e2e       # drive the published site in Chromium (needs Playwright)
+npm run e2e       # drive the published site in Chromium (needs Playwright); names after -- run only those parts
 npm run data      # rebuild data/ from data-src/ (Python 3)
 ```
 
@@ -44,15 +51,16 @@ GitHub Pages serves the repository root, so **run `npm run build` and commit the
 
 | Path | What it holds |
 |---|---|
-| `app/src/core` | globe geometry, a small WebGL2 layer, the data loader |
-| `app/src/globe` | camera, terrain and imagery streaming, atmosphere |
+| `app/src/core` | globe geometry, a small WebGL2 layer, the data loader, the two languages (`lang.ts`) |
+| `app/src/globe` | camera, terrain and imagery streaming, the hand-over to sharp imagery (`ground.ts`), atmosphere |
 | `app/src/layers` | lines, points, labels |
 | `app/src/ui`, `styles.css` | everything around the map |
 | `app/src/app.ts`, `atlas.ts`, `scene.ts` | state and lenses, what is drawn and picked, the frame loop |
+| `app/src/size.ts` | diameter, width, contents, and the estimate for lines without a published diameter |
 | `app/src/work.ts` | who made, laid, runs, maintains and inspects the pipelines of Iraq |
-| `data-src/` | source data, before packing. `work.json` holds the pipeline companies of Iraq: one row per line or area, each fact with its source |
+| `data-src/` | source data, before packing. `work.json` holds the pipeline companies of Iraq: one row per line or area, each fact with its source. `en.json` is the English text of every Arabic note, `ar-names.json` the Arabic names of lines and sites that their sources name in English only, `sites.json` corrections to the facilities |
 | `data/` | packed data the site loads |
-| `tools/` | data packing, the land of the black map (`build_land.py`), publishing, static server |
+| `tools/` | data packing (`build_data.py`, with `arabic.py` for the names), the land of the black map (`build_land.py`), publishing, static server |
 
 ## Data sources and licences
 

@@ -11,7 +11,7 @@ before(async () => { [P, G, C, N] = await Promise.all([loadJson('pipes'), loadJs
 
 test('every file opens', async () => {
   for (const f of await readdir(new URL('../data/', import.meta.url))) if (f.endsWith('.z')) {
-    const n = f.slice(0, -2), raw = n === 'places' || n === 'dem';
+    const n = f.slice(0, -2), raw = /^places|^dem$/.test(n);
     if (raw) continue;
     await loadPack(n).catch(async () => { /* not a pack */ const { inflateSync } = await import('node:zlib'); JSON.parse(inflateSync(await readFile(new URL('../data/' + f, import.meta.url))).toString()); });
   }
@@ -79,6 +79,40 @@ test('the companies behind the lines of Iraq', async () => {
   });
   for (const c of W.co) { cited(c.s ?? [], c.id); assert.ok(Object.keys(c.did).every((t) => ['make', 'build', 'care', 'check'].includes(t)), c.id); const f = { ...base.get(c.id), ...c }; assert.ok(f.ar && f.en && f.c && (C.comp.types[f.ty] ?? W.types[f.ty]), c.id); assert.ok(G.countries.some((g) => g.a3 === f.c), `${c.id}: ${f.c}`); }
   for (const n of W.news) cited(n[3], n[2]); for (const t in W.guideSrc) cited(W.guideSrc[t], t);
+});
+test('diameters and lengths', () => {
+  const n = P.km.length, inch = Object.entries(P.din), mm = Object.entries(P.dmm); assert.ok(inch.length + mm.length > 5000, `${inch.length + mm.length} lines with a diameter`);
+  for (const [list, lo, hi] of [[inch, 0.5, 80], [mm, 20, 1700]]) for (const [i, v] of list) { assert.ok(+i < n && v.length && v.every((x, k) => x >= lo && x <= hi && (!k || x > v[k - 1])), `line ${i}: ${v}`); }
+  for (const i in P.din) assert.ok(!P.dmm[i], `line ${i} has two units`);
+  // the length of the source is used only where the route on the map is not the real one, and only when it says something else
+  assert.ok(Object.keys(P.len).length > 1000); for (const i in P.len) assert.ok(P.q[i] !== '0' && P.len[i] > 0 && Math.abs(P.len[i] - P.km[i]) > 1.9, `line ${i}: ${P.len[i]} and ${P.km[i]}`);
+  const ceyhan = Object.keys(P.g).find((i) => /^Kirkuk-Ceyhan/.test(P.e[i] ?? P.n[i]) && P.din[i]); assert.deepEqual(P.din[ceyhan], [40, 46]);
+});
+test('the English version has a text for every Arabic one', async () => {
+  const D = await loadJson('en'), W = await loadJson('work'), AR = /[\u0600-\u06ff]/, lost = new Set(), unseen = new Set(['hqNote', 'fd', 'note', 'total']);   // these four are never shown
+  const walk = (o, key, top) => {
+    if (typeof o === 'string') { if (AR.test(o) && !D[o]) lost.add(o); }
+    else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
+      if (top === 'content' && unseen.has(k)) continue; if (!Array.isArray(o) && AR.test(k) && !D[k]) lost.add(k);
+      if (k === 'ar' && typeof v === 'string') { if (!o.en) lost.add(v); else assert.ok(!AR.test(o.en), o.en); } else walk(v, k, top);
+    }
+  };
+  walk(C, '', 'content'); walk(W, '', 'work'); assert.deepEqual([...lost], []);
+  for (const [ar, en] of Object.entries(D)) assert.ok(en && !AR.test(en), ar);
+  for (const [k, list] of [['places', G.places], ['seas', G.seas], ['admin', G.admin]]) for (const x of list) assert.ok(x[1] && !AR.test(x[1]), `${k}: ${x[0]}`);
+  for (const c of G.countries) assert.ok(c.en && !AR.test(c.en), c.ar);
+});
+test('a pipe or an office is not listed as a refinery', async () => {
+  const F = await loadJson('fac'), kinds = {}; for (const k of F.k) kinds[k] = (kinds[k] ?? 0) + 1;
+  assert.deepEqual(Object.keys(kinds).filter((k) => !/^[0-9-]$/.test(k)), []); assert.ok(kinds['-'] > 0, 'the sites left out keep their place in the list'); assert.equal(F.k.length * 2, F.xy.length);
+});
+test('Iraq has Arabic names, and keeps the ones its sources use', async () => {
+  const F = await loadJson('fac'), M = await loadJson('fac-more'), AR = /[\u0600-\u06ff]/, irq = P.cc.indexOf('IRQ'), n = [0, 0];
+  P.c.forEach((c, i) => { if (!c.includes(irq) || !P.n[i]) return; assert.ok(AR.test(P.n[i]), P.n[i]); if (P.g[i]) { assert.ok(P.e[i] && !AR.test(P.e[i]), P.n[i]); n[0]++; } });
+  F.n.forEach((t, i) => { if (M.g[i]?.[0].cty !== 'Iraq') return; assert.ok(AR.test(t), t); assert.ok(F.e[i] && !AR.test(F.e[i]), t); n[1]++; });
+  assert.ok(n[0] > 150 && n[1] > 50, `${n}`);
+  // a part keeps its mark in both languages
+  const i = Object.keys(P.e).find((k) => /^Iraq Strategic Pipeline — Pipeline 3/.test(P.e[k])); assert.equal(P.n[i], 'الخط الاستراتيجي العراقي — الخط 3');
 });
 test('exports add up', () => {
   const s = C.exports.dest.reduce((a, d) => a + d.bpd, 0); assert.ok(s <= C.exports.total.bpd * 1.02, `${s} of ${C.exports.total.bpd}`);

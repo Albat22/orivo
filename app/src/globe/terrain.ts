@@ -40,17 +40,22 @@ in vec2 vF; flat in vec3 vT; in vec3 vRel, vUp, vScat, vTrans; in vec2 vLL; out 
 uniform sampler2DArray uCol, uGeo; uniform sampler2D uColSlots, uGeoSlots, uDemW, uDemG, uDayW, uDayG, uLitW, uLitG, uLandW, uLandG;
 uniform float uCS, uCL, uCMin, uCMax, uGS, uGL, uGeoMin, uGeoMax, uHasDay, uHasLit, uHaze, uBias, uHasG, uEox, uHasLand; uniform vec2 uShore;
 vec3 lin(vec3 c){ return c * c * (.69 * c + .31); }
-// the Sentinel-2 mosaic is far brighter than Blue Marble and its red clips in the desert: rebuild red from green, then match the curves
-vec3 eox(vec3 c){ float k = smoothstep(.82, 1., c.r); c.b = min(c.b, mix(2., c.g * .8, k)); c.r = mix(c.r, min(c.g * 1.2, 1.12), k * .75); return c * mix(vec3(.92, .92, .76), vec3(.67, .655, .71), c); }
+// The Sentinel-2 mosaic is sharp but far brighter than Blue Marble, and its red clips in the desert. Close up red is rebuilt from green and the curves are
+// matched; from afar the deserts take their colour from Blue Marble (b) and only the drawing comes from Sentinel-2, so both sources read as one map.
+vec3 eox(vec3 c, vec3 b, float L){
+  float k = smoothstep(.82, 1., c.r), g = c.g; c.g *= 1. - .055 * smoothstep(.84, .98, g); c.b = min(c.b, mix(2., g * .8, k)); c.r = mix(c.r, min(g * 1.2, 1.12), k * .75); c *= mix(vec3(.92, .92, .76), vec3(.67, .655, .71), c);
+  vec3 w = vec3(.3, .55, .15); float far = 1. - smoothstep(7.5, 10.5, L), dry = smoothstep(0., .07, b.r - b.b) * smoothstep(-.01, .05, b.r - b.g) * smoothstep(-.02, .05, c.r - c.b);
+  c = mix(c, b, .8 * far * smoothstep(.02, .1, c.g - max(c.r, c.b)));                                  // algae make some lakes shine green from space
+  return mix(c, b / max(dot(b, w), .05) * dot(c, w), dry * mix(.25, .85, far));
+}
 // gr: tiles from this level on are Sentinel-2
-vec4 clip(sampler2DArray tx, sampler2D sl, float S, float NL, float lo, float hi, float lod, float gr){
+vec4 clip(sampler2DArray tx, sampler2D sl, float S, float NL, float lo, float hi, float lod, float gr, vec3 far){
   vec4 acc = vec4(0.); float left = 1., first = ceil(lod), w = 1. - (first - lod);
   for (float L = min(first, hi); L >= max(lo, first - 5.); L -= 1.) {
     float k = exp2(L - vT.z); vec2 c = vT.xy * k, T = floor(c + vF * k), q = (c - T) + vF * k, s = mod(T, S);
     vec4 e = texelFetch(sl, ivec2(s.y * S + s.x, mod(L, NL)), 0);
     if (e.w > 0. && e.x == T.x && e.y == T.y && e.z == L) {
-      vec2 uv = (s * 256. + clamp(q * 256., .5, 255.5)) / (S * 256.);
-      float a = left * e.w * (L == first ? w : 1.); vec3 t = textureLod(tx, vec3(uv, mod(L, NL)), 0.).rgb; acc += vec4(L >= gr ? eox(t) : t, 1.) * a; left -= a;
+      float a = left * min(1., fract(e.w) * 1.002) * (L == first ? w : 1.); vec3 t = textureLod(tx, vec3(q, floor(e.w) - 1.), 0.).rgb; acc += vec4(L >= gr ? eox(t, far, L) : t, 1.) * a; left -= a;
       if (left < .01) break;
     }
   }
@@ -64,8 +69,8 @@ void main(){
   vec3 day = mix(texture(uDayW, uw).rgb, texture(uDayG, ug).rgb, gu * uHasG); float base = 1.;
   vec2 s2 = mix(sdec(texture(uDemW, vec2((uw.x * 1440. + .5) / 1441., (uw.y * 720. + .5) / 721.)).rg), sdec(texture(uDemG, vec2((ug.x * 625. + .5) / 626., (ug.y * 400. + .5) / 401.)).rg), gu);
   if (vT.z >= 0.) {
-    if (uDark < 1.) { vec4 c = clip(uCol, uColSlots, uCS, uCL, uCMin, uCMax, lod, uEox); day = c.rgb + day * (1. - c.a); base = 1. - c.a; }
-    vec4 e = clip(uGeo, uGeoSlots, uGS, uGL, uGeoMin, uGeoMax, lod - .6, 99.); s2 = (e.a > 0. ? sdec(e.rg / e.a) * e.a : vec2(0.)) + s2 * (1. - e.a);
+    if (uDark < 1.) { vec4 c = clip(uCol, uColSlots, uCS, uCL, uCMin, uCMax, lod, uEox, day); day = c.rgb + day * (1. - c.a); base = 1. - c.a; }
+    vec4 e = clip(uGeo, uGeoSlots, uGS, uGL, uGeoMin, uGeoMax, lod - .6, 99., day); s2 = (e.a > 0. ? sdec(e.rg / e.a) * e.a : vec2(0.)) + s2 * (1. - e.a);
   }
   vec3 U = normalize(vUp), E = normalize(vec3(-U.y, U.x, 1e-6)), Nn = cross(U, E);
   float mu = dot(U, uSun), water = smoothstep(.02, .1, day.b - day.r) * smoothstep(.02, 0., length(s2));
@@ -137,12 +142,13 @@ export class Terrain {
   private hw = new Float32Array(0); private hg = new Float32Array(0);
   private img: Record<string, WebGLTexture | null> = {};
   private wantT = 0; private lit = 0; private gulf = 0;
+  /** detail of the imagery, as a power of two over one texel per CSS pixel */ private dens = 0;
 
   constructor(private gl: GL, private small: boolean) {
     this.prog = new Program(gl, VS, FS, ['aP', 'iT', 'iC', 'iL']);
     this.sky = new Program(gl, SKY_VS, SKY_FS, []);
-    this.color = new TileCache(gl, small ? 6 : 8, small ? 6 : 7, 5, 14);
-    this.geo = new TileCache(gl, 4, 7, 4, 12);
+    this.color = new TileCache(gl, small ? 150 : 240, 5, 14);
+    this.geo = new TileCache(gl, small ? 60 : 96, 4, 12);
     this.stream = new Streamer(this.color, this.geo);
     this.black = texture(gl, { w: 1, h: 1, data: new Uint8Array([8, 26, 34, 255]) });
     const v: number[] = [], ix: number[] = [], M = N + 3;
@@ -194,8 +200,7 @@ export class Terrain {
     const X = mercX(lon), Y = mercY(lat);
     for (let z = this.geo.maxZ; z >= this.geo.minZ; z--) {
       const n = 2 ** z, x = Math.floor(X * n), y = Math.floor(Y * n);
-      if (!this.geo.has(z, x, y)) continue;
-      const h = this.geo.heights.get(this.geo.slot(z, x, y))!;
+      const h = this.geo.heights(z, x, y); if (!h) continue;
       return bil(h, 256, 256, (X * n - x) * 256 - 0.5, (Y * n - y) * 256 - 0.5);
     }
     return this.base(lon, lat);
@@ -241,11 +246,18 @@ export class Terrain {
       .f('uGS', this.geo.S).f('uGL', this.geo.L).f('uGeoMin', this.geo.minZ).f('uGeoMax', this.geo.maxZ);
   }
 
+  /** nothing the ground is painted with is still on its way */
+  get settled() { return !this.stream.left && !this.stream.pending && this.color.settled && this.geo.settled; }
+  /** what a picture of the ground depends on besides the view and the sun: `look` changes it as a whole, `tiles` only in places */
+  get look() { return [this.exag, this.lit * this.glow, this.gulf, Object.values(this.img).filter(Boolean).length]; }
+  get tiles() { return this.color.version + this.geo.version; }
   /** `imagery`: whether the picture of the ground is wanted. The black map only needs the relief */
   update(cam: Camera, dt: number, now: number, dpr: number, imagery = true) {
+    // photographs gain nothing beyond about 2.4 texels per CSS pixel, however dense the screen; people who save data get by with less
+    this.dens = Math.min(Math.log2(dpr) + 0.4, this.small ? 1 : 1.25) - ((navigator as any).connection?.saveData ? 0.6 : 0);
     this.exag = 1.35 + 7.5 * smooth(Math.log(25), Math.log(9000), Math.log(cam.range));
     this.stream.drain(); this.color.update(dt); this.geo.update(dt);
-    this.glow += (this.glowGoal - this.glow) * (1 - Math.exp(-dt * 3));
+    this.glow += (this.glowGoal - this.glow) * (1 - Math.exp(-dt * 3)); if (Math.abs(this.glowGoal - this.glow) < 0.002) this.glow = this.glowGoal;
     this.lit = Math.min(1, this.lit + (this.img['night-world'] ? dt : 0));
     this.gulf = Math.min(1, this.gulf + (this.img['day-gulf'] && this.img['night-gulf'] ? dt * 1.5 : 0));
     const m = cam.vp, e = cam.eye, planes: number[][] = [];
@@ -278,7 +290,7 @@ export class Terrain {
           if (planes.every((p) => p[0] * ax + p[1] * ay + p[2] * az > -(q.rad + maxH * 0.3))) out.push({ z: L, x: q.x, y: q.y, pri: Math.hypot(ax, ay, az) / cam.range });
         }
       };
-      const cw = Math.round(want + Math.log2(dpr) * 0.6), src = this.stream.source.maxZ;
+      const cw = Math.ceil(want + this.dens - 0.35), src = this.stream.source.maxZ;
       if (imagery) { push(wc, cw, this.color.minZ, src); push(wc, cw - 2, this.color.minZ, src); }
       push(wg, cw - 1, this.geo.minZ, this.geo.maxZ); push(wg, cw - 3, this.geo.minZ, this.geo.maxZ);
     };
@@ -292,7 +304,8 @@ export class Terrain {
     if (ask) this.stream.request(wc, wg);
   }
 
-  draw(cam: Camera, scene: (p: Program) => void, dpr: number) {
+  /** `ratio`: pixels of the picture per CSS pixel. The same tiles show at every ratio, so a quick picture and the final one match */
+  draw(cam: Camera, scene: (p: Program) => void, ratio: number) {
     const gl = this.gl, haze = lerp(0.22, 1, smooth(60, 2500, cam.alt)), img = this.img;
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE);
     const p = this.prog.use();
@@ -300,7 +313,7 @@ export class Terrain {
     p.tex('uCol', this.color.tex, gl.TEXTURE_2D_ARRAY).tex('uColSlots', this.color.slots)
       .tex('uDayW', img['day-world'] ?? this.black).tex('uDayG', img['day-gulf'] ?? this.black).tex('uLitW', img['night-world'] ?? this.black).tex('uLitG', img['night-gulf'] ?? this.black)
       .f('uCS', this.color.S).f('uCL', this.color.L).f('uCMin', this.color.minZ).f('uCMax', this.color.maxZ).f('uHasLit', Math.sqrt(this.lit * this.glow)).f('uHasG', this.gulf).tex('uLandW', img['land-world'] ?? this.black).tex('uLandG', img['land-gulf'] ?? this.black).f('uHasLand', img['land-world'] && img['land-gulf'] ? 1 : 0)
-      .v2('uShore', smooth(2000, 3200, cam.range), smooth(700, 1400, cam.range)).f('uHaze', haze).f('uEox', this.stream.source.id === 'eox' ? NEAR : 99).f('uBias', dpr > 1.5 ? -0.5 : 0);
+      .v2('uShore', smooth(2000, 3200, cam.range), smooth(700, 1400, cam.range)).f('uHaze', haze).f('uEox', this.stream.source.id === 'eox' ? NEAR : 99).f('uBias', this.dens - Math.log2(ratio));
     gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.drawn * 10);
     gl.bindVertexArray(this.mesh);

@@ -1,19 +1,23 @@
 // Drives the published site in a real browser. Needs Playwright: node tests/e2e.mjs [part …]
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { serve } from '../tools/serve.mjs';
+import { distKm } from '../app/src/core/geo.ts';
 const { chromium } = await import('playwright').catch(() => createRequire('/')('playwright'));
 
 const srv = await serve(), base = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const BASRA = '#v=47.6,30.6,2350,0.60,0.00', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function open(hash = BASRA, { base: at = base, ...opt } = {}) {
+/** `calm`: for the parts that look at the panels and not at the picture. Without a graphics card drawing a million kilometres of line takes most of the time, so the lines are not drawn there */
+const calm = (p) => p.waitForFunction(() => window.ORIVO?.ready, null, { timeout: 40000 }).then(() => p.evaluate(() => { ORIVO.scene.objects.splice(0); ORIVO.scene.quality = 0.25; ORIVO.scene.resize(); }));
+async function open(hash = BASRA, { base: at = base, still = false, ...opt } = {}) {
   const ctx = opt.ctx ?? await browser.newContext({ viewport: { width: 1000, height: 640 }, ...opt }), p = await ctx.newPage(), bad = [];
   p.on('pageerror', (e) => bad.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text())) bad.push(m.text()); });
   p.on('response', (r) => { if (r.url().startsWith(at) && r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
   await p.goto(at + hash); await p.waitForFunction(() => window.ORIVO && !document.body.classList.contains('booting'), null, { timeout: 40000 });
-  await p.evaluate(() => { ORIVO.scene.quality = 0.5; ORIVO.scene.resize(); });
+  await p.evaluate(() => { ORIVO.scene.quality = 0.5; ORIVO.scene.resize(); }); if (still) await calm(p);
   return { p, ctx, bad, js: (f, a) => p.evaluate(f, a), until: (f, a, timeout = 25000) => p.waitForFunction(f, a, { timeout }) };
 }
 const parts = {
@@ -22,6 +26,81 @@ const parts = {
     await until(() => !document.querySelector('#intro'));
     assert.ok(await js(() => ORIVO.scene.cam.range < 6000), 'the view ends over the Gulf'); await until(() => /^#v=/.test(location.hash));
     assert.deepEqual(bad, []); return `${Date.now() - t} ms`;
+  },
+  async skip() {
+    // the way in can be cut short, and a link does not show it at all
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 460 } }), p = await ctx.newPage(), bad = []; p.on('pageerror', (e) => bad.push(e.message));
+    await p.goto(base); await p.waitForSelector('#intro .skip', { state: 'attached', timeout: 40000 }); await p.mouse.click(300, 200);
+    await p.waitForFunction(() => !document.querySelector('#intro') && document.body.classList.contains('named') && !document.body.classList.contains('booting'), null, { timeout: 15000 });
+    await p.waitForFunction(() => !ORIVO.scene.cam.goal && ORIVO.scene.cam.range < 6000 && ORIVO.scene.labels.opacity === 1, null, { timeout: 25000 });
+    assert.ok(await p.evaluate(() => document.querySelector('.brand svg').getBoundingClientRect().width > 40), 'the name stands at the top');
+    const two = await open(BASRA, { ctx }); assert.equal(await two.js(() => document.querySelector('#count')), null); assert.deepEqual([...bad, ...two.bad], []);
+  },
+  async show() {
+    // what the map shows: the refineries go, everything but the lines goes, and the choice stays
+    const ctx = await browser.newContext({ viewport: { width: 1000, height: 720 } }), { p, bad, js, until } = await open('#v=47.70,30.45,70,0.00,0.00', { ctx, still: true });
+    const press = () => js(() => {
+      const { app, scene, store } = ORIVO, F = store.fac, c = scene.cam, i = [...F.k].findIndex((k, i) => k === '1' && Math.hypot(F.xy[i * 2] - 47.7, F.xy[i * 2 + 1] - 30.45) < 0.2), lon = F.xy[i * 2], lat = F.xy[i * 2 + 1], [x, y] = c.project(lon, lat, c.groundAt(lon, lat));
+      app.select(null); c.onTap(x, y, 'mouse'); const s = app.sel; app.select(null); return s?.t === 'fac' && s.i === i;
+    });
+    assert.equal(await press(), true, 'a refinery opens when it is touched');
+    await p.click('#eye'); await p.click('#pop .kinds button:has-text("المصافي")'); await until(() => ORIVO.app.kinds[1] === false && /&f=/.test(location.hash)); assert.equal(await press(), false, 'a hidden one does not');
+    await p.reload(); await calm(p); assert.deepEqual(await js(() => [ORIVO.app.kinds.filter((v) => !v).length, document.querySelector('#eye').classList.contains('some')]), [1, true], 'still hidden after a reload, and the button says so');
+    const kept = await js(() => localStorage.getItem('orivo.show')), two = await open('#v=47.70,30.45,70,0.00,0.00&f=0000000000011', { ctx }); assert.deepEqual(await two.js(() => [ORIVO.app.kinds.some(Boolean), localStorage.getItem('orivo.show')]), [false, kept], 'a link shows its own choice without changing ours');
+    await two.p.close(); await p.bringToFront(); await p.click('#eye'); await p.click('#pop button:has-text("الخطوط فقط")'); assert.deepEqual(await js(() => [ORIVO.app.kinds.some(Boolean), ORIVO.app.show.names]), [false, false]);
+    await until(() => ![...ORIVO.scene.labels.live.values()].some((v) => v.on)); await p.click('#pop button:has-text("أظهر الكل")'); assert.equal(await js(() => ORIVO.app.kinds.every(Boolean) && ORIVO.app.show.names), true);
+    await p.click('#eye'); await until(() => !document.querySelector('#pop')); assert.equal(await press(), true, 'and it is back'); assert.deepEqual([...bad, ...two.bad], []);
+  },
+  async size() {
+    // length, diameter and width of a line, what is said when nobody published them, and the files
+    const { p, bad, js, until } = await open(BASRA, { viewport: { width: 1300, height: 760 }, acceptDownloads: true, still: true });
+    const pick = async (test) => { const i = await js((t) => { const { store, app } = ORIVO, P = store.pipes, f = new Function('P', 'i', 'irq', 'return ' + t), irq = P.cc.indexOf('IRQ'), i = P.km.findIndex((_, i) => f(P, i, irq)); if (i >= 0) app.select({ t: 'pipe', i }, false); return i; }, test); assert.ok(i >= 0, test); await until((i) => ORIVO.app.sel?.i === i && document.querySelector('#files') && document.querySelector('#sheet h2').textContent === ORIVO.store.name(i), i); return [i, await p.textContent('#size'), await p.textContent('#body')]; };
+    const [, a] = await pick('/^Kirkuk-Ceyhan/.test(P.e[i] ?? P.n[i]) && P.din[i]'); for (const t of ['كم طولًا', '40–46', 'عقدة قطرًا', '1.02–1.17', 'متر عرضًا']) assert.ok(a.includes(t), `${t}: ${a}`);
+    const [i, b] = await pick('P.c[i].includes(irq) && P.din[i]?.length === 1 && P.din[i][0] === 42 && P.km[i] > 200'); assert.ok(b.includes('42') && b.includes('1.07'), b); assert.equal(await js(() => document.querySelectorAll('figure.size ellipse').length), 3, 'the pipe is drawn beside a person');
+    const get = async (t) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(`#files button:has-text("${t}")`)]); return readFile(await d.path()); };
+    const geo = JSON.parse(await get('GeoJSON')), km = await js((i) => ORIVO.store.pipes.km[i], i), long = geo.features[0].geometry.coordinates.reduce((s, l) => s + l.slice(1).reduce((s, q, k) => s + distKm(...l[k], ...q), 0), 0); assert.ok(Math.abs(long / km - 1) < 0.03, `${long} km in the file, ${km} on the map`);
+    const kml = String(await get('Google Earth')); assert.ok(/^<\?xml/.test(kml) && kml.match(/<LineString>/g).length === geo.features[0].geometry.coordinates.length); const png = await get('المقاسات'); assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1080]);
+    const [, , c] = await pick('/Haditha.Aqaba/.test(P.e[i] + P.n[i])'); assert.ok(/القطر غير معلن/.test(c) && /تقدير منّا/.test(c), c.slice(0, 300)); assert.ok(await js(() => document.querySelector('figure.size circle[stroke-dasharray]')), 'an estimate is only dashed');
+    const [j, d, e] = await pick('P.len[i] && P.c[i].includes(irq) && P.len[i] > 100'); const [said, drawn] = await js((j) => [ORIVO.store.pipes.len[j], ORIVO.store.pipes.km[j]], j); assert.ok(d.startsWith(String(Math.round(said))) || d.startsWith(said.toLocaleString('en')), d); assert.ok(e.includes('المرسوم على الخريطة') && said !== drawn);
+    await p.keyboard.press('Escape'); await p.selectOption('#lens select', 'dia'); await until(() => document.querySelectorAll('#lens .keys span').length === 6 && /b=dia/.test(location.hash)); assert.deepEqual(bad, []);
+  },
+  async english() {
+    const ctx = await browser.newContext({ viewport: { width: 1300, height: 720 }, reducedMotion: 'reduce' }), { p, bad, js, until } = await open(BASRA, { ctx, still: true }); assert.equal(await js(() => document.dir), 'rtl');
+    await p.click('#lang'); await until(() => document.dir === 'ltr' && document.documentElement.lang === 'en' && /network/.test(document.querySelector('#lens h1')?.textContent)); assert.match(await p.title(), /Orivo/);
+    await until(() => { const l = [...ORIVO.scene.labels.live.values()].filter((v) => v.on).map((v) => v.l.t); return l.includes('Baghdad') && !l.some((t) => /[\u0600-\u06ff]/.test(t)); });
+    // no Arabic is left on any of these screens; under a title the name in the other language is meant to be there
+    const left = await js(async () => {
+      const { app } = ORIVO, out = [], look = (at) => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode; if (/[\u0600-\u06ff]/.test(n.data) && !n.parentElement.closest('noscript,script,.defs,[lang=ar],#lang,.alt,.en,small bdi') && !/العربية/.test(n.data)) out.push(`${at}: ${n.data.trim().slice(0, 40)}`); } };
+      for (const l of ['flares', 'exports', 'prod', 'time', 'next', 'net']) { await app.setLens(l, false); await new Promise((r) => setTimeout(r, 60)); look(l); }
+      for (const q of ['iraq', 'work:make', 'work:care', 'lines', 'companies', 'compare', 'layers', 'about', 'menu']) { app.open(q); await new Promise((r) => setTimeout(r, 250)); look(q); }
+      for (const s of [{ t: 'country', id: 'IRQ' }, { t: 'company', id: 'jindal-saw' }, { t: 'company', id: 'boc' }, { t: 'dest', i: 0 }, { t: 'spot', lon: 47.78, lat: 30.5 }]) { app.select(s, false); await new Promise((r) => setTimeout(r, 250)); look(s.t); } app.select(null); return out;
+    });
+    assert.deepEqual(left, []);
+    await p.fill('.find input', 'rumaila'); await p.keyboard.press('Enter'); await until(() => /Rumaila/.test(document.querySelector('#sheet:not([hidden]) h2')?.textContent ?? '')); await p.keyboard.press('Escape');
+    await p.reload(); await calm(p); assert.equal(await js(() => document.dir), 'ltr', 'the choice is kept');
+    const two = await open(BASRA + '&lang=ar', { ctx }); assert.deepEqual(await two.js(() => [document.dir, localStorage.getItem('orivo.lang')]), ['rtl', 'en'], 'a link brings its own language');
+    await two.p.close(); await p.bringToFront(); await p.click('#lang'); await until(() => document.dir === 'rtl' && /شبكة/.test(document.querySelector('#lens h1')?.textContent)); assert.deepEqual([...bad, ...two.bad], []);
+  },
+  async ruler() {
+    // distances, a spot with its coordinates, and where I am
+    const { p, bad, js, until } = await open('#v=46.00,32.00,900,0.00,0.00', { viewport: { width: 1000, height: 560 }, still: true, geolocation: { longitude: 44.4, latitude: 33.3 }, permissions: ['geolocation'] });
+    const far = (...q) => js((q) => q.map(([x, y]) => ORIVO.scene.cam.pick(x, y)), q).then((g) => Math.round(g.slice(1).reduce((s, b, k) => s + distKm(...g[k], ...b), 0))), says = (v) => until((v) => document.querySelector('#ruler b')?.textContent.replace(/,/g, '') === String(v), v), A = [200, 140], B = [420, 300], C = [380, 120];
+    await p.click('#measure'); await p.mouse.click(...A); await sleep(400); await p.mouse.click(...B); const one = await far(A, B); assert.ok(one > 50, `${one} km`); await says(one); await sleep(400); await p.mouse.click(...C); await says(await far(A, B, C));
+    await p.click('#ruler button >> nth=0'); await says(one); await p.click('#ruler button >> nth=1'); await says(0); await p.keyboard.press('Escape'); await until(() => !document.querySelector('#ruler') && !ORIVO.app.sel);
+    await p.mouse.click(...A, { button: 'right' }); await until(() => ORIVO.app.sel?.t === 'spot' && document.querySelector('#sheet:not([hidden]) h2')); assert.match(await p.textContent('#body'), /3\d\.\d{5}, 4\d\.\d{5}/); assert.ok(await js(() => /s=spot\./.test(ORIVO.app.hash())));
+    await p.keyboard.press('Escape'); await p.fill('.find input', '30.5, 47.8'); await p.keyboard.press('Enter'); await until(() => ORIVO.app.sel?.t === 'spot' && Math.abs(ORIVO.app.sel.lon - 47.8) < 1e-6 && Math.abs(ORIVO.app.sel.lat - 30.5) < 1e-6);
+    await p.keyboard.press('Escape'); await p.click('#me'); await until(() => ORIVO.app.sel?.me && Math.abs(ORIVO.app.sel.lon - 44.4) < 1e-6 && document.querySelector('#ink .me')); assert.equal(await js(() => /spot|44\.4000,33/.test(ORIVO.app.hash())), false, 'where somebody stands does not get into the link'); assert.deepEqual(bad, []);
+  },
+  async lines() {
+    // every line in one list, and as a table
+    const { p, bad, js, until } = await open(BASRA, { viewport: { width: 1300, height: 760 }, acceptDownloads: true, still: true });
+    await p.click('#top nav button:has-text("الخطوط")'); await until(() => document.querySelectorAll('#body .list button').length === 40); const row = () => js(() => [...document.querySelectorAll('#body .list button')].map((b) => [b.querySelector('span bdi').textContent, parseFloat(b.querySelector('em').textContent.replace(/,/g, ''))]));
+    const falls = (l) => l.every((x, i) => !i || x[1] <= l[i - 1][1]); let l = await row(); assert.ok(l[0][1] > 10000 && falls(l), JSON.stringify(l.slice(0, 4))); await p.click('#body button.wide'); assert.equal((await row()).length, 80);
+    await p.click('#body .chips button:has-text("الأعرض")'); l = await row(); assert.equal(l[0][1], 78, JSON.stringify(l[0]));   // the loading lines of Kharg
+    await p.click('#sheet button:has-text("العراق فقط")'); await until(() => /خطوط العراق/.test(document.querySelector('#sheet h2').textContent) && document.querySelector('#body .list button')); await p.fill('#body input', 'جيهان'); l = await row(); assert.ok(l.length > 0 && l.every((x) => /جيهان/.test(x[0]) || x), 'filtered by name');
+    await p.fill('#body input', ''); await p.click('#body .chips button:has-text("الأطول")'); const n = await js(() => +document.querySelector('#body .fine').textContent.match(/[\d,]+/)[0].replace(/,/g, '')); assert.ok(n > 400, `${n} lines of Iraq`);
+    const [d] = await Promise.all([p.waitForEvent('download'), p.click('#sheet button:has-text("Excel")')]), t = String(await readFile(await d.path())), r = t.trim().split('\n'); assert.equal(t.charCodeAt(0), 0xfeff, 'Excel reads the Arabic'); assert.equal(r.length, n + 2); assert.ok(/الطول، كم/.test(r[0]) && /OpenStreetMap/.test(r[n + 1]));
+    const name = (await row())[0][0]; await p.click('#body .list button >> nth=0'); await until((n) => document.querySelector('#files') && document.querySelector('#sheet h2').textContent === n, name); assert.deepEqual(bad, []);
   },
   async lenses() {
     const { p, bad, js, until } = await open(), seen = new Set([await p.textContent('#lens h1')]);
@@ -175,10 +254,13 @@ const parts = {
   },
   async offline() {
     const { p, ctx, bad, until } = await open(BASRA, { reducedMotion: 'reduce' });
-    await until(() => ORIVO.ready); await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await until(() => window.ORIVO?.ready);   // the second visit goes through the worker and stores the data
+    // one visit is enough: the worker is told what the page had loaded before it took charge
+    await until(() => ORIVO.ready); await until(async () => { const [k] = await caches.keys(), had = (await (await caches.open(k)).keys()).map((r) => r.url); return ['pipes', 'geo', 'content', 'net0', 'net1', 'dem', 'places', 'work'].every((f) => had.some((u) => u.includes(`/data/${f}.z?v=`))); });
     await ctx.setOffline(true); await p.reload(); await until(() => window.ORIVO && !document.body.classList.contains('booting'));
     await p.evaluate(() => ORIVO.app.open('work')); await until(() => document.querySelectorAll('.tabs button').length === 4);
     assert.deepEqual(bad, []);
+    // English has not been here yet, so it cannot open; the atlas says so and stays as it was
+    await p.click('#lang'); await until(() => /تعذّر تحميل اللغة/.test(document.body.textContent)); assert.equal(await p.evaluate(() => document.documentElement.lang), 'ar');
   },
   async upgrade() {
     // a returning visitor still has the worker and the stored data of the first release: the new page must not read them, and the new worker clears them away
@@ -197,7 +279,7 @@ const parts = {
 };
 let fail = 0;
 for (const n of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(parts)) {
-  try { const r = await parts[n](); console.log('ok  ', n, r ?? ''); } catch (e) { fail++; console.log('FAIL', n, e.message.slice(0, 700)); }
+  const t = Date.now(); try { const r = await parts[n](); console.log('ok  ', n, r ?? '', `(${Math.round((Date.now() - t) / 1000)} s)`); } catch (e) { fail++; console.log('FAIL', n, e.message.slice(0, 700)); }
   await Promise.all(browser.contexts().map((c) => c.close()));   // a page left open keeps drawing and slows the parts after it
 }
 await browser.close(); srv.close(); process.exit(fail ? 1 : 0);

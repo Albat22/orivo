@@ -1,4 +1,5 @@
 import { D2R, clamp, distKm, norm, smooth, toEcef } from './core/geo';
+import { L as say, lang, nm } from './core/lang';
 import { coords, loadPack } from './core/pack';
 import type { Camera } from './globe/camera';
 import { ICON_IDS, type PointSet } from './layers/points';
@@ -11,7 +12,9 @@ import { SUBC, hex, restyle, type Look } from './style';
 
 export type Sel =
   | { t: 'pipe'; i: number } | { t: 'fac'; i: number } | { t: 'flare'; i: number } | { t: 'prod'; i: number } | { t: 'country'; id: string } | { t: 'sec'; key: string; i: number }
-  | { t: 'company'; id: string } | { t: 'iraq'; id: string } | { t: 'dest'; i: number };
+  | { t: 'company'; id: string } | { t: 'iraq'; id: string } | { t: 'dest'; i: number }
+  /** any point of the ground; `me`: where the person stands */
+  | { t: 'spot'; lon: number; lat: number; me?: 1 };
 export const FACC: Record<string, string> = { field: '#f2c987', refinery: '#ff9a6b', terminal: '#9fdcd6', spm: '#9fdcd6', lng: '#8fc6ff', gasplant: '#8fc6ff', oilsite: '#e6c9a0', platform: '#d8d4c8', port: '#d8d4c8', petrochem: '#e8a9c6' };
 const LEVELS = [6000, 4200, 3000, 2200, 1600, 1150, 820, 600, 430, 310, 220, 160, 115, 82, 60, 43, 31, 22, 16, 11, 8, 6];
 
@@ -19,7 +22,8 @@ const LEVELS = [6000, 4200, 3000, 2200, 1600, 1150, 820, 600, 430, 310, 220, 160
 export class Atlas {
   borders!: LineSet; detail: LineSet | null = null; coarse!: LineSet; fine: LineSet | null = null;
   private outline: LineSet | null = null; private shape: LineSet | null = null;
-  fac: Drawn | null = null; flames: Drawn | null = null; cols: Drawn | null = null; arcs: Drawn | null = null; wells: Drawn | null = null;
+  /** one set of symbols per kind of site, so that each kind fades in and out by itself */
+  fac: Drawn[] = []; flames: Drawn | null = null; cols: Drawn | null = null; arcs: Drawn | null = null; wells: Drawn | null = null;
   private facData!: Float32Array; private colIdx: number[] = []; prodList: any[] = [];
   secs = new Map<string, { line?: LineSet; pts?: Drawn; xy?: Float32Array; idx?: number[] }>();
   private rings: { n: Uint32Array; xy: Float64Array; c: Uint16Array; bb: Float32Array; at: Uint32Array } | null = null;
@@ -48,17 +52,30 @@ export class Atlas {
     this.detail.glow = 0; this.detail.flow = 0; this.detail.edge = 0; this.detail.alpha = 0;
     this.setDark(this.look.dark);
     this.sc.under.push(this.detail); await step();
-    const b = await this.st.places(); T('places', () => this.buildPlaces(b));
+    this.raw = await this.st.places(); const en = await this.english(); T('places', () => this.buildPlaces(en));
   }
+  private raw: Uint8Array | null = null;
+  private english = () => (lang === 'en' ? this.st.placesEn() : null);
+  /** every name on the map again, in the language on screen */
+  async relabel() {
+    const en = this.raw && (await this.english());
+    this.facL = null; this.placeLabels(); if (this.raw) this.buildPlaces(en);
+    this.sc.labels.reset();
+  }
+  /** names of places and lines of borders can be switched off */
+  private names = true; private edges = true;
+  setNames(on: boolean) { if (on === this.names) return; this.names = on; this.placeLabels(); }
+  setEdges(on: boolean) { if (on === this.edges) return; this.edges = on; if (this.look) this.setDark(this.look.dark); }
   /** 1: the coast as lines; 0: from far away the black map draws its shore itself, cleaner than thousands of tiny segments */
   private shore = 1;
   private coast(k: number) { const on = this.look?.dark; this.shore = k; this.borders?.set(4, on ? [126, 164, 176] : [170, 210, 206], on ? 0.6 * k : 0.32, on ? 0.85 : 0.7); }
   /** the ground's own lines step back on the black map; rivers lose the blue that would pass for gas */
   setDark(on: boolean) {
-    this.borders?.set(0, [240, 232, 212], on ? 0.46 : 0.6, 1, 3); this.coast(this.shore);
+    const e = this.edges ? 1 : 0;
+    this.borders?.set(0, [240, 232, 212], e * (on ? 0.46 : 0.6), 1, 3); this.coast(this.shore);
     const d = this.detail; if (!d) return;
-    d.set(1, [220, 215, 200], on ? 0.2 : 0.28, 0.7, 1); for (const i of [2, 3]) on ? d.set(i, [92, 104, 108], 0.55, 0.7) : d.set(i, [96, 160, 190], 0.5, 0.8);
-    d.set(0, [240, 232, 212], on ? 0.55 : 0.7, 1.1, 3); d.set(4, on ? [126, 164, 176] : [170, 210, 206], on ? 0.6 : 0.35, on ? 0.85 : 0.7);
+    d.set(1, [220, 215, 200], e * (on ? 0.2 : 0.28), 0.7, 1); for (const i of [2, 3]) on ? d.set(i, [92, 104, 108], 0.55, 0.7) : d.set(i, [96, 160, 190], 0.5, 0.8);
+    d.set(0, [240, 232, 212], e * (on ? 0.55 : 0.7), 1.1, 3); d.set(4, on ? [126, 164, 176] : [170, 210, 206], on ? 0.6 : 0.35, on ? 0.85 : 0.7);
   }
   apply(k: Look) { this.look = k; restyle(this.st, this.fine ? [this.coarse, this.fine] : [this.coarse], k); }
 
@@ -77,30 +94,31 @@ export class Atlas {
 
   // ---- labels
   private placeLabels() {
-    const L: Label[] = [], g = this.st.geo;
-    for (const c of g.countries) if (!['ESB', 'WSB', 'USG', 'CNM'].includes(c.a3)) L.push({ t: c.ar, lon: c.at[0], lat: c.at[1], style: c.r <= 2 || ['IRQ', 'SAU', 'IRN', 'TUR'].includes(c.a3) ? 'country' : 'country2', pri: c.r + (c.a3 === 'IRQ' ? -2 : 0), max: c.r <= 2 ? 22000 : c.r <= 3 ? 9500 : c.r <= 4 ? 5200 : 2800, min: c.r <= 3 ? 700 : 260, sel: { t: 'country', id: c.a3 } });
+    const L: Label[] = [], g = this.st.geo; if (!this.names) { this.sc.labels.sources.world = L; return; }
+    for (const c of g.countries) if (!['ESB', 'WSB', 'USG', 'CNM'].includes(c.a3)) L.push({ t: nm(c), lon: c.at[0], lat: c.at[1], style: c.r <= 2 || ['IRQ', 'SAU', 'IRN', 'TUR'].includes(c.a3) ? 'country' : 'country2', pri: c.r + (c.a3 === 'IRQ' ? -2 : 0), max: c.r <= 2 ? 22000 : c.r <= 3 ? 9500 : c.r <= 4 ? 5200 : 2800, min: c.r <= 3 ? 700 : 260, sel: { t: 'country', id: c.a3 } });
     const once = new Set<string>();
-    for (const [t, , lon, lat, r] of g.seas) if (!once.has(t) && once.add(t)) L.push({ t, lon, lat, style: 'sea', pri: 3 + r, max: r ? 9000 / r : 20000, min: 500 });
-    for (const [t, , lon, lat, r, cap] of g.places) L.push({ t, lon, lat, style: cap ? 'capital' : 'city', pri: 4 + r - (cap ? 1.5 : 0), max: cap ? 4600 : 3400 - r * 550, min: 0 });
-    for (const [t, , lon, lat] of g.admin) L.push({ t, lon, lat, style: 'admin', pri: 9, max: 1300, min: 260 });
+    for (const [ar, en, lon, lat, r] of g.seas) if (!once.has(ar) && once.add(ar)) L.push({ t: nm({ ar, en }), lon, lat, style: 'sea', pri: 3 + r, max: r ? 9000 / r : 20000, min: 500 });
+    for (const [ar, en, lon, lat, r, cap] of g.places) L.push({ t: nm({ ar, en }), lon, lat, style: cap ? 'capital' : 'city', pri: 4 + r - (cap ? 1.5 : 0), max: cap ? 4600 : 3400 - r * 550, min: 0 });
+    for (const [ar, en, lon, lat] of g.admin) L.push({ t: nm({ ar, en }), lon, lat, style: 'admin', pri: 9, max: 1300, min: 260 });
     this.sc.labels.sources.world = L;
   }
-  searchPlaces: { t: string; lon: number; lat: number; kind: number; r: number; h: string }[] = [];
-  private buildPlaces(b: Uint8Array) {
-    const v = new DataView(b.buffer, b.byteOffset), n = v.getUint32(0, true), names = new TextDecoder().decode(b.subarray(4 + n * 7)).split('\n');
+  searchPlaces: { t: string; /** the local name, where another one is shown */ alt?: string; lon: number; lat: number; kind: number; r: number; h: string }[] = [];
+  private buildPlaces(en: string[] | null) {
+    const b = this.raw!, v = new DataView(b.buffer, b.byteOffset), n = v.getUint32(0, true), names = new TextDecoder().decode(b.subarray(4 + n * 7)).split('\n');
     const cells = new Map<number, Label[]>(), known = new Set(this.st.geo.places.map((p) => p[0])), seas = new Set(this.st.geo.seas.map((p) => p[0]));
+    this.searchPlaces = [];
     for (let i = 0, o = 4; i < n; i++, o += 7) {
-      const lon = 34 + (v.getUint16(o, true) / 65535) * 26, lat = 22 + (v.getUint16(o + 2, true) / 65535) * 16, kind = b[o + 4], [t, h] = (names[i] ?? '').split('\t');
+      const lon = 34 + (v.getUint16(o, true) / 65535) * 26, lat = 22 + (v.getUint16(o + 2, true) / 65535) * 16, kind = b[o + 4], [own, h] = (names[i] ?? '').split('\t'), t = en?.[i] || own;
       if (!t) continue;
-      this.searchPlaces.push({ t, lon, lat, kind, r: b[o + 5], h });
-      if ((kind < 2 && known.has(t)) || seas.has(t)) continue;
-      const max = LEVELS[Math.min(21, b[o + 5])], l: Label = { t, sub: kind === 11 && h ? `${Number(h).toLocaleString('en')} م` : undefined, lon, lat, style: kind === 0 ? 'city' : kind < 6 ? 'place' : kind === 6 ? 'water' : 'nature', pri: 7 + Math.min(kind, 6) * 0.5 + b[o + 5] * 0.1, max: Math.min(max * 0.8, 2400), min: b[o + 6] ? LEVELS[Math.min(21, b[o + 6])] : 0 };
+      this.searchPlaces.push({ t, alt: t === own ? undefined : own, lon, lat, kind, r: b[o + 5], h });
+      if ((kind < 2 && known.has(own)) || seas.has(own)) continue;
+      const max = LEVELS[Math.min(21, b[o + 5])], l: Label = { t, sub: kind === 11 && h ? `${Number(h).toLocaleString('en')} ${say('م', 'm')}` : undefined, lon, lat, style: kind === 0 ? 'city' : kind < 6 ? 'place' : kind === 6 ? 'water' : 'nature', pri: 7 + Math.min(kind, 6) * 0.5 + b[o + 5] * 0.1, max: Math.min(max * 0.8, 2400), min: b[o + 6] ? LEVELS[Math.min(21, b[o + 6])] : 0 };
       const c = Math.floor(lat) * 100 + Math.floor(lon); let a = cells.get(c); if (!a) cells.set(c, (a = [])); a.push(l);
     }
     for (const a of cells.values()) a.sort((x, y) => y.max - x.max);
     this.sc.labels.extra = (cam) => {
       const out: Label[] = this.facLabels(cam).concat(this.notes);
-      if (cam.range > 2400) return out;
+      if (cam.range > 2400 || !this.names) return out;
       const deg = clamp((cam.range * (1.1 + cam.tilt * 1.4)) / 111, 0.6, 15);
       for (const [c, a] of cells) {
         const y = Math.floor(c / 100), x = c % 100;
@@ -110,14 +128,21 @@ export class Atlas {
       return out;
     };
   }
+  /** the nearest town with a name */
+  nearTown(lon: number, lat: number): { t: string; d: number } | null {
+    let best: { t: string; d: number } | null = null; const see = (t: string, x: number, y: number, far: number) => { if (Math.abs(y - lat) > 6) return; const d = distKm(lon, lat, x, y) ; if (d < far && (!best || d < best.d)) best = { t, d }; };
+    for (const [ar, en, x, y] of this.st.geo.places) see(nm({ ar, en }), x, y, 600);
+    for (const p of this.searchPlaces) if (p.kind < 3) see(p.t, p.lon, p.lat, 200);
+    return best;
+  }
   /** labels the current lens adds: export destinations, big producers, flare sites */
   notes: Label[] = [];
   private facL: Label[] | null = null;
   private facLabels(cam: Camera): Label[] {
-    const F = this.st.fac; if (!F || !this.fac?.goal || cam.range > 900) return [];
-    this.facL ??= Array.from(F.k, (k, i): Label => ({ t: F.n[i].length > 34 ? F.n[i].slice(0, 32) + '…' : F.n[i], lon: F.xy[i * 2], lat: F.xy[i * 2 + 1], style: 'site', pri: 6 - Math.min(3, F.a[i] / 60) + (+k > 4 ? 2 : 0), max: Math.min(900, 160 + F.a[i] * 6 + (F.p[i] ?? 0) * 3), sel: { t: 'fac', i } }));
+    const F = this.st.fac; if (!F || cam.range > 900 || !this.fac.some((f) => f.goal)) return [];
+    this.facL ??= Array.from(F.k, (k, i): Label => ({ t: k === '-' ? '' : short(this.st.site(i)), lon: F.xy[i * 2], lat: F.xy[i * 2 + 1], style: 'site', pri: 6 - Math.min(3, F.a[i] / 60) + (+k > 4 ? 2 : 0), max: Math.min(900, 160 + F.a[i] * 6 + (F.p[i] ?? 0) * 3), sel: { t: 'fac', i } }));
     const d = (cam.range * 2) / 111 + 0.3, out: Label[] = [];
-    for (const l of this.facL) if (l.t && l.max > cam.range && Math.abs(l.lat - cam.lat) < d && Math.abs(l.lon - cam.lon) < d * 1.3) { const dy = 15 * cam.kmPerPx / 111; out.push({ ...l, lat: l.lat - (cam.tilt < 1 ? dy : 0) * Math.cos(cam.heading) }); }
+    for (const [i, l] of this.facL.entries()) if (l.t && l.max > cam.range && this.fac[+F.k[i]].goal && Math.abs(l.lat - cam.lat) < d && Math.abs(l.lon - cam.lon) < d * 1.3) { const dy = 15 * cam.kmPerPx / 111; out.push({ ...l, lat: l.lat - (cam.tilt < 1 ? dy : 0) * Math.cos(cam.heading) }); }
     return out;
   }
 
@@ -127,17 +152,25 @@ export class Atlas {
   private async latest<T>(layer: string, data: Promise<T>): Promise<T | null> { const n = this.forget(layer), d = await data; return this.asked.get(layer) === n ? d : null; }
   private forget(layer: string) { const n = (this.asked.get(layer) ?? 0) + 1; this.asked.set(layer, n); return n; }
   private add(kind: Drawn['kind'], set: PointSet, goal: number, rate?: number): Drawn { const d: Drawn = { kind, set, alpha: 0, goal, rate }; this.sc.objects.push(d); const ord = { sym: 0, arc: 1, flame: 2, col: 3 }; this.sc.objects.sort((a, b) => ord[a.kind] - ord[b.kind]); return d; }
+  /** how many sites of each kind there are */
+  facN: number[] = [];
   private buildFac() {
-    const F = this.st.fac!, n = F.k.length, d = new Float32Array(n * 6), c = new Uint8Array(n * 4);
+    const F = this.st.fac!, n = F.k.length, d = new Float32Array(n * 6), by: number[][] = FKIND.map(() => []);
     for (let i = 0; i < n; i++) {
+      if (F.k[i] === '-') { d[i * 6 + 4] = -1; continue; }
       const k = FKIND[+F.k[i]], p = F.p[i] ?? 0, far = k === 'field' ? 380 + Math.min(2200, p * 14 + F.a[i] * 5) : { refinery: 1700, lng: 3200, terminal: 1700, gasplant: 700, petrochem: 700, platform: 420, oilsite: 420, port: 420, spm: 420 }[k as string] ?? 500;
-      d.set([F.xy[i * 2], F.xy[i * 2 + 1], k === 'field' ? 20 + Math.min(8, p / 25) : 22, ICON_IDS.indexOf(k), far, 0], i * 6);
-      const col = hex(FACC[k]), on = F.st[i] === '0' ? 255 : 150; c.set([...col, on], i * 4);
+      d.set([F.xy[i * 2], F.xy[i * 2 + 1], k === 'field' ? 20 + Math.min(8, p / 25) : 22, ICON_IDS.indexOf(k), far, 0], i * 6); by[+F.k[i]].push(i);
     }
-    this.facData = d.slice();
-    this.fac = this.add('sym', this.sc.points.symbols(d, c), 1);
+    this.facData = d; this.facN = by.map((l) => l.length);
+    this.fac = by.map((l, k) => {
+      const q = new Float32Array(l.length * 6), c = new Uint8Array(l.length * 4), col = hex(FACC[FKIND[k]]);
+      l.forEach((i, j) => { q.set(d.subarray(i * 6, i * 6 + 6), j * 6); c.set([...col, F.st[i] === '0' ? 255 : 150], j * 4); });
+      return this.add('sym', this.sc.points.symbols(q, c), this.kindsOn[k] ? 1 : 0);
+    });
   }
-  setFac(on: boolean) { if (this.fac) this.fac.goal = on ? 1 : 0; }
+  /** which kinds of sites are on the map */
+  setFac(on: boolean, kinds: boolean[]) { this.kindsOn = kinds.map((v) => on && v); this.fac.forEach((f, k) => (f.goal = this.kindsOn[k] ? 1 : 0)); }
+  private kindsOn = FKIND.map(() => true);
   async setWells(on: boolean) {
     this.forget('wells');
     if (!this.wells && on) {
@@ -272,7 +305,7 @@ export class Atlas {
     const px = (touch ? 22 : 13) * (tight ? 0.6 : 1), pick = this.sc.labels.pick(x, y);
     if (pick?.sel && pick.sel.t !== 'country') return pick.sel;
     if (this.cols?.goal) { const c = this.pickColumn(x, y, px); if (c !== null) return { t: 'prod', i: c }; }
-    if (this.fac?.goal) { const f = this.nearPt(this.facData, 6, x, y, px, (i, r) => this.facData[i * 6 + 4] > r); if (f) return { t: 'fac', i: f.i }; }
+    if (this.fac.some((f) => f.goal)) { const K = this.st.fac!.k, f = this.nearPt(this.facData, 6, x, y, px, (i, r) => this.facData[i * 6 + 4] > r && this.fac[+K[i]].goal > 0); if (f) return { t: 'fac', i: f.i }; }
     if (this.flames?.goal && this.st.flares) { const F = this.st.flares, f = this.nearPt(F.xy as any, 2, x, y - 4, px, (i, r) => { const v = F.v[this.flareYear * F.n + i]; return v > 1 && (r < 3500 || v > 40); }); if (f) return { t: 'flare', i: f.i }; }
     for (const [key, s] of this.secs) if (s.pts?.goal && s.xy) { const f = this.nearPt(s.xy, 6, x, y, px, (i, r) => s.xy![i * 6 + 4] > r); if (f) return { t: 'sec', key, i: f.i }; }
     const L = this.fine?.visible ? this.fine : this.coarse, a = L.pick(this.sc.cam, x, y, (touch ? 18 : 8) * (tight ? 0.6 : 1));
@@ -293,8 +326,10 @@ export class Atlas {
     }
     return best ? best.i : null;
   }
-  revealFrom(lon: number, lat: number, km: number) { const u = norm(toEcef(lon, lat)); for (const l of [this.coarse, this.fine]) if (l) { l.revealAt = u; l.reveal = km; } }
+  /** only what lies within `km` of a point is drawn, and the last `front` km of it shine */
+  revealFrom(lon: number, lat: number, km: number, front = 90) { const u = norm(toEcef(lon, lat)); for (const l of [this.coarse, this.fine]) if (l) { l.revealAt = u; l.reveal = km; l.front = front; } }
 }
+const short = (t: string) => (t.length > 34 ? t.slice(0, 32) + '…' : t);
 /** a pipeline as one continuous walk: its longest chain of parts, joined end to end where they meet */
 export function walk(paths: [number, number][][]): { p: [number, number][]; at: number[]; km: number } {
   const L = paths.filter((p) => p.length > 1).map((p) => p.slice()), length = (p: [number, number][]) => { let s = 0; for (let i = 1; i < p.length; i++) s += distKm(p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]); return s; };

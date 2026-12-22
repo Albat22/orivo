@@ -25,7 +25,7 @@ export const ICONS: Record<string, string> = {
 };
 export const ICON_IDS = Object.keys(ICONS);
 export function iconAtlas(gl: GL) {
-  const c = document.createElement('canvas'), S = 64;
+  const c = document.createElement('canvas'), S = 128;
   c.width = c.height = S * 4;
   const x = c.getContext('2d')!;
   x.strokeStyle = '#fff'; x.lineCap = x.lineJoin = 'round';
@@ -96,15 +96,16 @@ void main(){
   float l = liftKm(aLL, d, uPx); vec3 b = g + u * (l + aA.y), t = b + u * aA.x * uAlpha;
   vec4 cb = uVP * vec4(b * .98, 1.), ct = uVP * vec4(t * .98, 1.); if (cb.w < .05 || ct.w < .05) return;
   vec2 pb = cb.xy / cb.w * uView, pt = ct.xy / ct.w * uView, ax = pt - pb; float L = length(ax); ax = L > .01 ? ax / L : vec2(0., 1.);
-  float w = clamp(aA.z * uPx / d, 1.6, 26.); vec4 c = mix(cb, ct, y); c.xy += vec2(ax.y, -ax.x) * aQ.x * w * .5 / uView * c.w;
-  gl_Position = c; vQ = vec2(aQ.x, y); vC = aC; vL = L;
+  float w = clamp(aA.z * uPx / d, 1.6, 26.), k = 1. + 1.5 / w; vec4 c = mix(cb, ct, y); c.xy += vec2(ax.y, -ax.x) * aQ.x * k * w * .5 / uView * c.w;
+  gl_Position = c; vQ = vec2(aQ.x * k, y); vC = aC; vL = L;
 }`;
 const COL_FS = `
 ${COMMON}
 in vec2 vQ; in vec4 vC; flat in float vL; out vec4 o; uniform float uAlpha;
 void main(){
+  float side = clamp((1. - abs(vQ.x)) / max(fwidth(vQ.x), 1e-4) + .5, 0., 1.);
   float s = sqrt(max(1. - vQ.x * vQ.x, 0.)), shade = .45 + .55 * smoothstep(-.9, .5, vQ.x) * (.6 + .4 * s), cap = smoothstep(2.5, 0., (1. - vQ.y) * vL);
-  vec3 c = vC.rgb * mix(shade, 1.25, cap) * (.5 + .6 * vQ.y); float a = vC.a * uAlpha * smoothstep(0., .05, vQ.y + .02);
+  vec3 c = vC.rgb * mix(shade, 1.25, cap) * (.5 + .6 * vQ.y); float a = vC.a * uAlpha * smoothstep(0., .05, vQ.y + .02) * side;
   o = vec4(c * a, a * .94);
 }`;
 

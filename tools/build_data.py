@@ -8,6 +8,7 @@ Run:  python3 tools/build_data.py
 import collections, json, math, re, struct, zlib
 from pathlib import Path
 import numpy as np
+import arabic
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC, OUT = ROOT / 'data-src', ROOT / 'data'
@@ -81,6 +82,9 @@ num = lambda v, d=None: None if v in ('', None) else (round(float(v), d) if d is
 # ---------------------------------------------------------------- pipelines
 P = load('pipelines'); F, GEM = P['features'], P['gem']
 content = json.loads((SRC / 'content.json').read_text())
+sites = json.loads((SRC / 'sites.json').read_text())   # corrections to the facilities of OpenStreetMap, and English names for the ones without
+latin = re.compile(r'^[\x00-\u024f\u1e00-\u1eff\u2010-\u2030]+$').match
+english = lambda *names: next((n for n in names if n and latin(n)), '') or next((sites['en'][n] for n in names if n in sites['en']), '')
 LIFE = {'active': 0, 'construction': 1, 'proposed': 2, 'disused': 3, 'abandoned': 4}
 SUB = {'oil': 0, 'gas': 1, 'condensate': 2}
 QUAL = {'accurate': 0, 'approx': 1, 'schematic': 2}
@@ -93,7 +97,12 @@ for f in shut: f['l'] = 'disused'
 spot = lambda ok: next(i for i, f in enumerate(F) if ok(f))
 keep, twin = spot(lambda f: f['t'].get('name') == 'Erbil - Duhok Gas Pipeline'), spot(lambda f: f['g'] and GEM[f['g'][0]]['pid'] == 'P4053')
 gone = F[twin]; F[twin] = F.pop()
-F[keep].update(src='both', g=gone['g']); GEM[gone['g'][0]].update(st='operating', y='2025', dia='36 in')
+F[keep].update(src='both', g=gone['g']); GEM[gone['g'][0]].update(st='operating', y='2025', dia='36 in', also=['Shafaq News — KRG inaugurates Erbil–Duhok gas pipeline (2025)', 'https://www.shafaq.com/en/Kurdistan/KRG-inaugurates-590M-Erbil-Duhok-gas-pipeline'])
+# Figures GEM lacks, or gives for a whole project whose parts differ, each with the page that has it: the card lists that page beside GEM
+for pid, new, page in (
+    ('P5240', {'cap': '1,000,000.00 bpd', 'boed': 1e6}, ['The National — Iraq and Jordan revisit the pipeline plan (2026)', 'https://www.thenationalnews.com/news/mena/2026/07/16/syria-iraq-oil-pipeline-hormuz/']),
+    ('P6252', {'dia': '28 in'}, ['MEED — Petronas tenders Iraq oil pipeline', 'https://www.meed.com/petronas-tenders-iraq-oil-pipeline/']),
+): [g] = [g for g in GEM if g['pid'] == pid]; g.update(new, also=page)
 
 def year_of(f):
     g = GEM[f['g'][0]] if f['g'] else None
@@ -101,16 +110,20 @@ def year_of(f):
     y = int(m.group(1)) if m else 0
     return y if 1850 < y < 2100 else 0
 
+def size_of(f):
+    """('in' | 'mm', every published diameter of the line, small to large)"""
+    g = (GEM[f['g'][0]].get('dia') if f['g'] else '') or ''; o = f['t'].get('diameter') or ''; s = g or o
+    if not g and re.fullmatch(r'\s*\d+,\d\s*', o): s = o.replace(',', '.')   # 609,6
+    v = sorted({float(x) for x in re.findall(r'\d+(?:\.\d+)?', s) if float(x) > 1})
+    mm = 'mm' in s or (not g and max(v, default=0) > 80)
+    return ('mm' if mm else 'in'), [x for x in v if x <= (2100 if mm else 84)]   # the widest lines there are, at Kharg, measure 78 inches: 2350 mm is a misprint
+
 def weight_of(f):
     g = GEM[f['g'][0]] if f['g'] else None
     clamp = lambda x: min(1.6, max(.55, x))
     if g and (g.get('boed') or 0) > 0: return clamp(.55 + (math.log10(g['boed']) - 4) * .45)
-    m = re.search(r'[\d.]+', str((g or {}).get('dia') or f['t'].get('diameter') or ''))
-    try: d = float(m.group()) if m else 0
-    except ValueError: d = 0
-    if d > 0:
-        mm = 'mm' in str((g or {}).get('dia') or '') or (not g and d > 80)
-        return clamp(.55 + ((d / 25.4 if mm else d) - 6) / 45)
+    unit, v = size_of(f)
+    if v: return clamp(.55 + (v[-1] / (25.4 if unit == 'mm' else 1) - 6) / 45)
     u = f['t'].get('usage', '')
     return 1.1 if 'transmission' in u else .7 if re.search('gathering|flowline|distribution|branch', u) else .9
 
@@ -147,14 +160,23 @@ save('net0', lines_pack(coarse, 1e3, {'f': u32(np.diff(pf_coarse, prepend=0)), '
 
 def main_country(f): return max(f['ck'].items(), key=lambda t: t[1])[0] if f['ck'] else (f['cc'] or [''])[0]
 names = [name_of(f) for f in F]
-en = [(GEM[f['g'][0]]['n'] if f['g'] else f['t'].get('name:en', '')) for f in F]
+en = [GEM[f['g'][0]]['n'] if f['g'] else english(f['t'].get('name:en'), f['t'].get('name'), f['t'].get('name:ar')) for f in F]
+# a line named in English only gets its Arabic name from data-src/ar-names.json where there is one; its own name, part and all, stays as the English one
+for i, n in enumerate(names):
+    if a := arabic.line(n): names[i], en[i] = a, n
+    elif n and en[i] and n.startswith(en[i]): en[i] = ''
+# a route drawn between two ends says nothing about the length of the pipe: there the published length is the one to show
+once = collections.Counter(f['g'][0] for f in F if f['g'])
+stated = {i: v for i, f in enumerate(F) if f['q'] != 'accurate' and len(f['g']) == 1 and once[f['g'][0]] == 1 and (v := GEM[f['g'][0]].get('len')) and abs(v - f['km']) > max(2, f['km'] * .03)}
+size = [size_of(f) for f in F]; whole = lambda v: [int(x) if x == int(x) else x for x in v]
 save('pipes', {
     'cc': ccs,
     's': ''.join(str(SUB[f['s']]) for f in F), 'l': ''.join(str(LIFE[f['l']]) for f in F),
     'q': ''.join(str(QUAL[f['q']]) for f in F), 'src': ''.join(str(SOURCE[f['src']]) for f in F),
     'off': ''.join('1' if re.search('underwater|offshore|subsea', f['t'].get('location', '')) else '0' for f in F),
-    'km': [round(f['km'], 1) for f in F], 'y': [year_of(f) for f in F],
+    'km': [round(f['km'], 1) for f in F], 'len': {i: round(v, 1) for i, v in stated.items()}, 'y': [year_of(f) for f in F],
     'w': [round(weight_of(f) * 100) for f in F],
+    'din': {i: whole(v) for i, (u, v) in enumerate(size) if v and u == 'in'}, 'dmm': {i: whole(v) for i, (u, v) in enumerate(size) if v and u == 'mm'},
     'c': [[cci[c] for c in f['cc']] for f in F],
     'ck': {i: [round(f['ck'].get(c, 0), 1) for c in f['cc']] for i, f in enumerate(F) if len(f['cc']) > 1},
     'bb': [[round(v, 3) for v in f['bb']] for f in F],
@@ -172,10 +194,14 @@ save('pipes-more', {
 
 # ---------------------------------------------------------------- facilities and wells
 fac = load('facilities'); FA = fac['facilities']
+other = {o for g in sites['drop'].values() for o in g}; moved = {o: k for k, g in sites['kind'].items() for o in g}
+lost = (other | set(moved)) - {x['o'] for x in FA}; assert not lost, lost
+for x in FA: x['k'] = moved.get(x['o'], x['k'])
 KIND = ['field', 'refinery', 'terminal', 'spm', 'lng', 'gasplant', 'oilsite', 'platform', 'port', 'petrochem']
 FST = {'operating': 0, 'construction': 1, 'in-development': 1, 'proposed': 2, 'discovered': 2, 'mothballed': 3, 'idle': 3, 'idled': 3, 'shelved': 3}
 fname = lambda x: x['t'].get('name:ar') or x['t'].get('name') or x['t'].get('name:en') or (x.get('g') or [{}])[0].get('name') or x['t'].get('seamark:name') or ''
-fen = lambda x: x['t'].get('name:en') or (x.get('g') or [{}])[0].get('name') or ''
+fen = lambda x: english(x['t'].get('name:en'), x['t'].get('name'), (x.get('g') or [{}])[0].get('name'), x['t'].get('seamark:name'), x['t'].get('name:ar'))
+far = [arabic.site(fname(x), (x.get('g') or [{}])[0].get('cty', '')) for x in FA]
 def fprod(x):
     s = 0.
     for g in x.get('g') or []:
@@ -183,11 +209,11 @@ def fprod(x):
             try: s += float(u.get('po') or 0)
             except ValueError: pass
     return s
-save('fac', {
-    'k': ''.join(str(KIND.index(x['k'])) for x in FA), 's': ''.join(str({'': 3, 'oil': 0, 'gas': 1}[x['s']]) for x in FA),
+save('fac', {   # kind '-': nothing to do with oil or gas; it keeps its place, so links to the others go on working
+    'k': ''.join('-' if x['o'] in other else str(KIND.index(x['k'])) for x in FA), 's': ''.join(str({'': 3, 'oil': 0, 'gas': 1}[x['s']]) for x in FA),
     'st': ''.join(str(FST.get(((x.get('g') or [{}])[0]).get('st', 'operating'), 4)) for x in FA),
     'xy': [round(v, 5) for x in FA for v in x['c']], 'a': [round(x['a'], 1) for x in FA],
-    'n': [fname(x) for x in FA], 'e': {i: fen(x) for i, x in enumerate(FA) if fen(x) and fen(x) != fname(x)},
+    'n': [a or fname(x) for x, a in zip(FA, far)], 'e': {i: e for i, (x, a) in enumerate(zip(FA, far)) if (e := fname(x) if a else fen(x)) and (a or e != fname(x))},
     'p': {i: round(fprod(x), 3) for i, x in enumerate(FA) if fprod(x) > 0},
 })
 def ring(r, sc=1e5): return [round(v, 4) for v in undelta(r, sc).ravel().tolist()]
@@ -264,13 +290,15 @@ for p in B['places'] + W['places']:
     seen.add(key); places.append([p['ar'], p['en'], round(p['lon'], 4), round(p['lat'], 4), p['rank'], p['cap']])
 save('geo', {
     'countries': meta, 'places': places,
-    'seas': [[s['ar'], s['en'], s['lon'], s['lat'], s.get('rank', 2)] for s in W['seas']] + [[s['ar'], s['en'], s['lon'], s['lat'], 1] for s in B['seas']],
+    'seas': [[s['ar'], s['en'], s['lon'], s['lat'], s.get('rank', 2)] for s in W['seas']] + [[s['ar'], s['en'].replace('Persian Gulf', 'The Gulf'), s['lon'], s['lat'], 1] for s in B['seas']],
     'admin': [[g['ar'], g['en'], *g['label'], g['a3']] for g in A['regions']],
     'stats': {k: S[k] for k in ('generated_utc', 'by_substance_all', 'by_substance_active', 'by_lifecycle_km', 'by_source_km', 'by_route_quality_km', 'facilities_by_kind_source')},
     'versions': {k: S['sources'][k].get('version') or S['sources'][k].get('extract', '')[:10] for k in ('osm', 'goit', 'ggit', 'goget')},
     'flareWorld': fl['world'], 'flareYears': fl['years'],
 })
 save('places', raw('places.bin'))
+save('places-en', raw('places-en'))   # one line per place, empty where OpenStreetMap has no English name
+save('en', json.loads((SRC / 'en.json').read_text()))
 
 # ---------------------------------------------------------------- production, flares, sections, curated text
 save('prod', {'src': prod['src'], 'f': [[round(x['lon'], 4), round(x['lat'], 4), round(x.get('o', 0)), round(x.get('g', 0)),
@@ -310,13 +338,14 @@ for c in content['comp']['list']:
     if m and m.pattern == '': m = None
     ok = lambda text, name, fk: (m and m.search(text)) or (nm and (fk is None and not nf or fk is not None and (not nf or fk == 'refinery')) and nm.search(name))
     c['p'] = sorted((i for i, f in enumerate(F) if (not cc or set(cc) & set(f['cc'])) and ok(ptext[i], pname[i], None)), key=lambda i: -F[i]['km'])[:60]
-    c['f'] = [i for i, x in enumerate(FA) if (not cc or fc[i] in cc) and ok(ftx[i], fnm[i], x['k'])][:80]
+    c['f'] = [i for i, x in enumerate(FA) if x['o'] not in other and (not cc or fc[i] in cc) and ok(ftx[i], fnm[i], x['k'])][:80]
     c.pop('at', None)
 for it in content['iraq']['items']:
     l = it.get('link') or {}
     it['p'] = [i for i, f in enumerate(F) if any(GEM[g]['pid'] in (l.get('pid') or []) for g in f['g'])]
     r = rx(l.get('field')) if isinstance(l.get('field'), dict) and 're' in l['field'] else None
     it['f'] = [i for i, x in enumerate(FA) if r and fc[i] == 'IRQ' and x['k'] == 'field' and r.search(fnm[i])][:8]
+for d in content['exports']['dest']: d['en'] = countries[d['a3']]['en']
 save('content', content)
 
 # who made, built, runs, maintains and inspects every line in Iraq

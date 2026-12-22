@@ -60,7 +60,7 @@ void main(){
 const FS = `
 ${COMMON}
 in float vS, vX, vHalf, vFade, vKmPx; flat in vec4 vA, vB, vP, vN, vD; flat in vec2 vJ; in float vFront; out vec4 o;
-uniform float uGlow, uFlow, uPR, uEdge, uAlpha; uniform vec2 uView, uPix;
+uniform float uGlow, uFlow, uPR, uEdge, uAlpha, uFront; uniform vec2 uView, uPix;
 // place along a segment (0 at a, 1 at b, may lie outside) and distance to it
 vec2 along(vec2 q, vec2 a, vec2 b){ vec2 e = b - a; float k = dot(q - a, e) / max(dot(e, e), 1e-9); return vec2(k, length(q - a - e * clamp(k, 0., 1.))); }
 void main(){
@@ -83,7 +83,7 @@ void main(){
   vec3 c = vA.rgb;
   float fl = vB.b * uFlow, u = log2(vKmPx * 150.), l = floor(u), p0 = fract(s / exp2(l) - uTime * .22), p1 = fract(s / exp2(l + 1.) - uTime * .11);
   float pulse = mix(pow(p0, 16.), pow(p1, 16.), smoothstep(.3, .7, fract(u))) * fl;
-  float front = exp(-max(vFront, 0.) / 90.) * step(0., vFront);
+  float front = exp(-max(vFront, 0.) / uFront) * step(0., vFront);
   float glow = exp(-pow(x / (vHalf * 1.9 + 1.2), 2.)) * uGlow * on * mix(mix(.3, 1., uNight), .62, uDark);
   float edge = (1. - smoothstep(vHalf + .1, vHalf + 1.7, x)) * mix(1., .45, uNight) * .62 * on * uEdge;
   vec3 rgb = mix(c, vec3(1., .97, .9), clamp(pulse * .6 + front, 0., 1.)) * core * on;
@@ -98,7 +98,7 @@ export interface Paths { n: ArrayLike<number>; xy: Float64Array; f: ArrayLike<nu
 export class LineSet {
   pts!: Float32Array; chunks: Chunk[] = [];
   style: Uint8Array; styleTex: WebGLTexture; private sw: number;
-  width = 1; alpha = 1; reveal = 1e9; revealAt: V3 = [0, 0, 1]; flow = 1; glow = 1; edge = 1; visible = true;
+  width = 1; alpha = 1; reveal = 1e9; revealAt: V3 = [0, 0, 1]; front = 90; flow = 1; glow = 1; edge = 1; visible = true;
   /** lines wider than this many pixels get careful joins, which cost more */ join = 1e9;
   private top = -1; private tops: { c: number; n: number; v: WebGLVertexArrayObject; b: WebGLBuffer }[] = [];
   private vaos: WebGLVertexArrayObject[] = []; private styleDirty = true; private buf!: WebGLBuffer;
@@ -192,7 +192,7 @@ export class LineSet {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.sw * 2, this.sw, gl.RGBA, gl.UNSIGNED_BYTE, this.style);
       this.styleDirty = false;
     }
-    p.tex('uStyle', this.styleTex).f('uSW', this.sw).f('uWidth', this.width).f('uFlow', this.flow).f('uGlow', this.glow).f('uEdge', this.edge).f('uAlpha', this.alpha).f('uJoin', this.join).v4('uReveal', [...this.revealAt, this.reveal]);
+    p.tex('uStyle', this.styleTex).f('uSW', this.sw).f('uWidth', this.width).f('uFlow', this.flow).f('uGlow', this.glow).f('uEdge', this.edge).f('uAlpha', this.alpha).f('uJoin', this.join).f('uFront', this.front).v4('uReveal', [...this.revealAt, this.reveal]);
     const chunk = (c: Chunk, v: WebGLVertexArrayObject, n: number) => {
       if (Math.acos(clamp(dot(c.o, e) / R / er, -1, 1)) - c.rad / R > hor) return;
       const o: V3 = [c.o[0] - e[0], c.o[1] - e[1], c.o[2] - e[2]], d = dot(o, cam.fwd);

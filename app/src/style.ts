@@ -1,5 +1,6 @@
 import type { LineSet } from './layers/lines';
 import type { Store } from './store';
+import { inchOf } from './size';
 
 export type RGB = [number, number, number];
 export const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
@@ -10,7 +11,14 @@ export const QUALC: RGB[] = [[74, 214, 160], [255, 205, 82], [240, 112, 92]];
 export const YEARS = [1880, 1960, 1975, 1990, 2005, 2015, 2027];
 export const YEARC: RGB[] = [[122, 92, 255], [70, 146, 255], [58, 206, 190], [150, 222, 96], [255, 200, 64], [255, 110, 64]];
 
-export type ColorBy = 'sub' | 'life' | 'qual' | 'year' | 'each';
+/** diameters in inches: one hue, brighter as the pipe gets wider */
+export const DIAS = [0, 12, 20, 30, 42, 99];
+export const DIAC: RGB[] = [[64, 116, 128], [66, 152, 162], [96, 190, 192], [156, 224, 214], [236, 255, 246]];
+export const NONE: RGB = [150, 158, 156];
+/** which step of DIAS a diameter belongs to; 1066 mm is a 42-inch pipe although it measures 41.97 */
+export const binOf = (d: number) => { let k = 0; while (k < 4 && d + 0.2 >= DIAS[k + 1]) k++; return k; };
+
+export type ColorBy = 'sub' | 'dia' | 'life' | 'qual' | 'year' | 'each';
 export interface Look {
   subs: boolean[]; life: boolean[]; colorBy: ColorBy; country: string | null; only: Set<number> | null;
   /** 0..1, how strongly pipelines show under the current lens */ dim: number;
@@ -23,7 +31,8 @@ export function colorOf(s: Store, i: number, by: ColorBy): RGB {
   const p = s.pipes;
   if (by === 'life') return LIFEC[+p.l[i]];
   if (by === 'qual') return QUALC[+p.q[i]];
-  if (by === 'year') { const y = p.y[i]; if (!y) return [150, 158, 156]; let k = 0; while (k < 5 && y >= YEARS[k + 1]) k++; return YEARC[k]; }
+  if (by === 'year') { const y = p.y[i]; if (!y) return NONE; let k = 0; while (k < 5 && y >= YEARS[k + 1]) k++; return YEARC[k]; }
+  if (by === 'dia') { const d = inchOf(p, i); return d ? DIAC[binOf(d)] : NONE; }
   if (by === 'each') return HUES[(i * 7919) % 24];
   return SUBC[+p.s[i]];
 }
@@ -41,6 +50,7 @@ export function restyle(s: Store, sets: LineSet[], k: Look) {
   for (let i = 0; i < p.km.length; i++) {
     const l = +p.l[i], on = visible(s, i, k), ghost = (k.future && k.subs[+p.s[i]] && l === 0) || (k.only && k.subs[+p.s[i]] && k.life[l]);
     let a = on ? (k.dark ? [1, 1, 0.92, 0.78, 0.62] : [1, 0.95, 0.8, 0.6, 0.42])[l] * (p.q[i] === '2' ? 0.8 : 1) : ghost ? 0.13 : 0, w = 0.45 + (p.w[i] / 100) * 1.05;
+    if (k.colorBy === 'dia') { const d = inchOf(p, i); w = d ? 0.5 + Math.min(d, 60) * 0.034 : 0.55; if (!d) a *= 0.45; }
     if (on && ci >= 0 && !p.c[i].includes(ci)) a *= 0.16;
     if (on && k.year !== null) { const age = k.year - p.y[i]; if (age < 3) w *= 1.7 - age * 0.2; }
     if (k.only && on) w *= 1.5;

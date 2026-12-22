@@ -1,4 +1,5 @@
 import { distKm } from './core/geo';
+import { L, nm, tr } from './core/lang';
 import type { Label } from './layers/labels';
 import type { Company, Srcs, Store } from './store';
 
@@ -14,7 +15,8 @@ export interface WorkFile {
   news: [tab: Tab, date: string, text: string, src: string[]][]; rows: Row[]; at: Record<string, number>;
 }
 export const TABS: Tab[] = ['make', 'build', 'care', 'check'];
-export const TAB_AR: Record<Tab, string> = { make: 'من صنعها', build: 'من مدّها', care: 'من يشغّلها ويصونها', check: 'من يفحصها' };
+const TABN: Record<Tab, [string, string]> = { make: ['من صنعها', 'Who made them'], build: ['من مدّها', 'Who laid them'], care: ['من يشغّلها ويصونها', 'Who runs them'], check: ['من يفحصها', 'Who inspects them'] };
+export const tabName = (t: Tab) => L(...TABN[t]);
 export const tabOf = (panel: string | null): Tab | null => { const [k, t] = (panel ?? '').split(':'); return k === 'work' ? (TABS.includes(t as Tab) ? (t as Tab) : 'make') : null; };
 
 /** Who made, laid, runs, maintains and inspects the pipelines of Iraq, looked at from the line, from the company and from the whole. */
@@ -50,12 +52,16 @@ export class Work {
   kmOf(id: string, t: Tab) { return this.linesOf(id, t).reduce((s, i) => s + (this.km(i) || this.st.pipes.km[i]), 0); }
   list(t: Tab): Firm[] { return this.f.co.filter((c) => c.did?.[t]).map((c) => this.firms.get(c.id)!).sort((a, b) => this.kmOf(b.id, t) - this.kmOf(a.id, t)); }
 
+  /** a company by its id, or the plain words the source used; the short form drops what follows the dash */
+  who(id: string) { const f = this.firms.get(id); return f ? nm(f) : tr(id); }
+  short(id: string) { return this.who(id).split(' – ')[0]; }
+
   /** the companies' names, written on their lines */
   labels(t: Tab): Label[] {
     const P = this.st.pipes, by = new Map<string, { id: string | null; l: number[] }>();
     for (const i of this.lines[t].keys()) {
-      const r = this.row(i)!, p = t === 'care' && r.run?.length ? r.run : this.parts(i, t), ids = [...new Set(p.map((x) => x[0]))], n = ids.map((x) => (this.firms.get(x)?.ar ?? x).split(' – ')[0]);
-      const text = n.length > 1 && n.join('، ').length > 36 ? `${n[0]} وغيرها` : n.join('، ');
+      const r = this.row(i)!, p = t === 'care' && r.run?.length ? r.run : this.parts(i, t), ids = [...new Set(p.map((x) => x[0]))], n = ids.map((x) => this.short(x)), sep = L('، ', ', ');
+      const text = n.length > 1 && n.join(sep).length > 36 ? L(`${n[0]} وغيرها`, `${n[0]} and others`) : n.join(sep);
       let o = by.get(text); if (!o) by.set(text, (o = { id: ids.length === 1 && this.firms.has(ids[0]) ? ids[0] : null, l: [] })); o.l.push(i);
     }
     const mid = this.st.middles(new Set([...by.values()].flatMap((o) => o.l.sort((a, b) => P.km[b] - P.km[a]).slice(0, 14)))), out: Label[] = [];
@@ -66,13 +72,7 @@ export class Work {
         put.push(m); out.push({ t: text, lon: m[0], lat: m[1], style: 'firm', pri: -4 - Math.min(3, P.km[i] / 250) + put.length, max: put.length > 1 ? 2600 : P.km[i] > 60 ? 7000 : 1500, sel: o.id ? { t: 'company', id: o.id } : { t: 'pipe', i } });
       }
     }
-    if (t === 'make') { const m = this.firms.get('scis'); if (m?.hq) out.push({ t: 'معمل أنابيب خور الزبير', lon: m.hq[0], lat: m.hq[1], style: 'mill', pri: -8, max: 7000, sel: { t: 'company', id: m.id } }); }
+    if (t === 'make') { const m = this.firms.get('scis'); if (m?.hq) out.push({ t: L('معمل أنابيب خور الزبير', 'Khor al-Zubair pipe plant'), lon: m.hq[0], lat: m.hq[1], style: 'mill', pri: -8, max: 7000, sel: { t: 'company', id: m.id } }); }
     return out;
   }
-}
-/** outside diameters in inches, as [smallest, largest] */
-export function inches(gem?: string, tag?: string): [number, number] | null {
-  const s = gem || tag; if (!s) return null;
-  const n = (s.match(/\d+(\.\d+)?/g) ?? []).map(Number).filter((v) => v > 0).map((v) => (/mm/.test(s) || (!gem && v > 80) ? v / 25.4 : v));
-  return n.length ? [Math.min(...n), Math.max(...n)] : null;
 }

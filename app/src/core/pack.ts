@@ -24,10 +24,8 @@ export async function dropBareCopies() {
 async function inflate(name: string): Promise<ArrayBuffer> {
   const r = await fetch(dataUrl(name + '.z'));
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
-  const buf = await r.arrayBuffer();
-  progress.done += buf.byteLength;
-  progress.on();
-  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  const count = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({ transform(c, out) { progress.done += c.byteLength; progress.on(); out.enqueue(c); } });
+  return new Response(r.body!.pipeThrough(count).pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
 }
 const cache = new Map<string, Promise<any>>();
 /** One request per file; a failed load is forgotten so the next call retries. */

@@ -1,16 +1,17 @@
 import type { App } from '../app';
-import { LIFE_AR, type Srcs } from '../store';
-import { inches, TABS, TAB_AR, type Firm, type Part, type Tab, type Work } from '../work';
-import { pipeRow, refs, type Card } from './cards';
-import { h, ltr, num, svg, type Kid } from './dom';
+import { L, tr } from '../core/lang';
+import { lifeOf, type Srcs } from '../store';
+import { TABS, tabName, type Firm, type Part, type Tab, type Work } from '../work';
+import { commas, pipeRow, refs, type Card } from './cards';
+import { h, kms, ltr, num, svg, type Kid } from './dom';
 
 const under = { 'text-decoration': 'underline', 'text-underline-offset': '3px' };
-const km = (v: number) => `${num(Math.round(v))} كم`;
+const km = (v: number) => kms(Math.round(v));
 /** source links in one quiet line; `own` holds what only a certain line has: its page at GEM, its way at OpenStreetMap */
 const from = (keys: string[], S: Srcs, own: Srcs = {}): Kid => {
   const l = refs(keys, { ...S, ...own }).filter((a) => a !== null), names = l.map((a) => a.textContent);
   l.forEach((a, i) => { const n = names.slice(0, i).filter((t) => t === names[i]).length; if (n) a.append(` ${n + 1}`); });   // two pages of one site
-  return l.length ? h('span.from', null, l.flatMap((a, i) => (i ? ['، ', a] : [a]))) : null;
+  return l.length ? h('span.from', null, commas(l)) : null;
 };
 export const toWork = (app: App, t: Tab, text: string) => h('button', { onclick: () => app.open('work:' + t), style: under }, text);
 
@@ -35,71 +36,71 @@ function art(id: string): SVGElement {
   return svg('svg', { viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' }, svg('defs', {}, svg('linearGradient', { id: 'steel', x1: 0, y1: 0, x2: 0, y2: 1 }, ...[['0', 'var(--line)'], ['.28', 'var(--dim)'], ['.6', 'var(--line)'], ['1', 'var(--ink2)']].map(([o, c]) => svg('stop', { offset: o, style: `stop-color:${c}` })))), ...(A[id] ?? A.smls)());
 }
 /** what the outside diameter tells: small pipes are mostly seamless or electric-welded, above 24 inches the seam is laid by submerged arc. Between 16 and 24 inches every way is in use, so nothing can be told */
-const HOW: Record<string, string> = { smls: 'بلا لحام', erw: 'لحام كهربائي', lsaw: 'قوس مغمور، درزة طولية', ssaw: 'قوس مغمور، درزة حلزونية' };
-const howBySize = (d: [number, number] | null) => (!d ? null : d[0] > 24 ? ['lsaw', 'ssaw'] : d[1] < 16 ? ['smls', 'erw'] : []);
+const HOW: Record<string, [string, string]> = { smls: ['بلا لحام', 'Seamless'], erw: ['لحام كهربائي', 'Electric-welded'], lsaw: ['قوس مغمور، درزة طولية', 'Submerged arc, straight seam'], ssaw: ['قوس مغمور، درزة حلزونية', 'Submerged arc, spiral seam'] };
+const howBySize = (d: [number, number] | null) => (!d ? null : d[0] > 24.5 ? ['lsaw', 'ssaw'] : d[1] < 15.5 ? ['smls', 'erw'] : []);
 /** the same in a few words, for lines outside Iraq */
-export const madeOf = (gem?: string, tag?: string): Kid => { const k = howBySize(inches(gem, tag)); return k?.length ? [k[0] === 'smls' ? 'بلا لحام أو بلحام كهربائي' : 'لحام بالقوس المغمور، بدرزة طولية أو حلزونية', h('small', null, 'الغالب بهذا القطر، والمصدر لا يذكرها.')] : null; };
+export const madeOf = (d: [number, number] | null): Kid => { const k = howBySize(d); return k?.length ? [k[0] === 'smls' ? L('بلا لحام أو بلحام كهربائي', 'Seamless or electric-welded') : L('لحام بالقوس المغمور، بدرزة طولية أو حلزونية', 'Submerged-arc welded, with a straight or a spiral seam'), h('small', null, L('الغالب بهذا القطر، والمصدر لا يذكرها.', 'The usual way at this diameter; the source does not say.'))] : null; };
 
 // ---------------------------------------------------------------- the panel
-const VERB: Record<Tab, string> = { make: 'الصنع', build: 'المدّ', care: 'التشغيل والصيانة', check: 'الفحص' };
+const VERB: Record<Tab, [string, string]> = { make: ['الصنع', 'Making'], build: ['المدّ', 'Laying'], care: ['التشغيل والصيانة', 'Running and upkeep'], check: ['الفحص', 'Inspection'] };
 export function workPanel(app: App, w: Work, t: Tab): Card {
   const all = w.built, F = w.f, c = Object.fromEntries(TABS.map((x) => [x, w.cover(x)])) as Record<Tab, [number, number]>, firms = w.list(t), on = firms.filter((x) => w.linesOf(x.id, t).length), off = firms.filter((x) => !w.linesOf(x.id, t).length);
   const say: Record<Tab, string> = {
-    make: `نعرف من صنع أنابيب ${km(c.make[0])}. الأخبار تذكر المقاول عادةً ولا تذكر المصنع، لذلك يبقى أكثر الشبكة بلا اسم.`,
-    build: `المصادر تسمّي من مدّ ${km(c.build[0])}، ونستنتجه في ${km(c.build[1])}.`,
-    care: `الشركة التي تشغّل الخط هي التي تصونه عادةً. المصادر تسمّيها في ${km(c.care[0])}، ونستنتجها من مهامها في ${km(c.care[1])}.`,
-    check: 'الفحص من داخل الأنبوب أقل الأعمال إعلانًا. هذا كل ما وجدناه، ولم نجد عقدًا معلنًا في 2026.',
+    make: L(`نعرف من صنع أنابيب ${km(c.make[0])}. الأخبار تذكر المقاول عادةً ولا تذكر المصنع، لذلك يبقى أكثر الشبكة بلا اسم.`, `We know who made the pipes of ${km(c.make[0])}. News usually names the contractor and not the mill, so most of the network stays without a name.`),
+    build: L(`المصادر تسمّي من مدّ ${km(c.build[0])}، ونستنتجه في ${km(c.build[1])}.`, `Sources name who laid ${km(c.build[0])}; for ${km(c.build[1])} we infer it.`),
+    care: L(`الشركة التي تشغّل الخط هي التي تصونه عادةً. المصادر تسمّيها في ${km(c.care[0])}، ونستنتجها من مهامها في ${km(c.care[1])}.`, `The company that runs a line usually maintains it too. Sources name it for ${km(c.care[0])}; for ${km(c.care[1])} we infer it from the company’s duties.`),
+    check: L('الفحص من داخل الأنبوب أقل الأعمال إعلانًا. هذا كل ما وجدناه، ولم نجد عقدًا معلنًا في 2026.', 'Inspection from inside the pipe is the work that is announced least. This is all we found, and no contract announced in 2026.'),
   };
-  const line = (x: Firm) => { const l = w.linesOf(x.id, t), v = w.kmOf(x.id, t); return h('button', { onclick: () => app.select({ t: 'company', id: x.id }, !l.length) }, h('span', null, x.ar, h('small', null, x.did![t])), h('em', null, v ? km(v) : '', h('small', null, app.store.ar(x.c)))); };
+  const line = (x: Firm) => { const l = w.linesOf(x.id, t), v = w.kmOf(x.id, t); return h('button', { onclick: () => app.select({ t: 'company', id: x.id }, !l.length) }, h('span', null, w.who(x.id), h('small', null, tr(x.did![t]!))), h('em', null, v ? km(v) : '', h('small', null, app.store.land(x.c)))); };
   const news = F.news.filter((n) => n[0] === t);
   return {
-    kind: [h('button', { onclick: () => app.open('iraq'), style: under }, 'ملف العراق'), ' · أنابيب النفط والغاز'], title: 'شركات الأنابيب في العراق',
+    kind: [h('button', { onclick: () => app.open('iraq'), style: under }, L('ملف العراق', 'Iraq file')), L(' · أنابيب النفط والغاز', ' · oil and gas pipelines')], title: L('شركات الأنابيب في العراق', 'Pipeline companies in Iraq'),
     body: [
-      h('div.tabs', { role: 'tablist', 'aria-label': 'ماذا عملت الشركة' }, TABS.map((x) => h('button', { role: 'tab', 'aria-selected': String(x === t), onclick: () => x !== t && app.workTab(x) }, h('span', null, TAB_AR[x]), h('em', null, h('b', null, num(Math.round(c[x][0] + c[x][1]))), ` كم · ${w.list(x).length} شركة`), h('i', { style: { '--a': `${(c[x][0] / all) * 100}%`, '--b': `${((c[x][0] + c[x][1]) / all) * 100}%` } })))),
-      h('p.fine', { style: { 'margin-top': '10px' } }, `كل شريط من ${km(all)}، أي كل ما بُني أو يُبنى في العراق هنا. الخافت منه استنتاج من مهام الشركة.`),
+      h('div.tabs', { role: 'tablist', 'aria-label': L('ماذا عملت الشركة', 'What the company did') }, TABS.map((x) => h('button', { role: 'tab', 'aria-selected': String(x === t), onclick: () => x !== t && app.workTab(x) }, h('span', null, tabName(x)), h('em', null, h('b', null, num(Math.round(c[x][0] + c[x][1]))), L(` كم · ${w.list(x).length} شركة`, ` km · ${w.list(x).length} companies`)), h('i', { style: { '--a': `${(c[x][0] / all) * 100}%`, '--b': `${((c[x][0] + c[x][1]) / all) * 100}%` } })))),
+      h('p.fine', { style: { 'margin-top': '10px' } }, L(`كل شريط من ${km(all)}، أي كل ما بُني أو يُبنى في العراق هنا. الخافت منه استنتاج من مهام الشركة.`, `Each bar stands for ${km(all)}: everything built or being built in Iraq on this map. The faint part is inferred from the company’s duties.`)),
       h('p.said', null, say[t]),
       h('div.list.firms', null, on.map(line)),
-      off.length > 0 && [h('h3', null, 'أعمال لم يُذكر خطها'), h('div.list.firms', null, off.map(line))],
-      (t === 'make' || t === 'care') && [h('h3', null, t === 'make' ? 'كيف يُصنع الأنبوب' : 'كيف يُصان الأنبوب'), h('div.how', null, F.guide[t].map(([id, title, text]) => h('figure', null, art(id), h('figcaption', null, h('b', null, title), text)))), h('p.fine', null, 'المصدر: ', from(F.guideSrc[t], F.src))],
-      news.length > 0 && [h('h3', null, t === 'make' ? 'معامل أُعلنت وموردون' : t === 'care' ? 'أعمال صيانة معلنة' : 'مناقصات'), h('dl', null, news.map(([, d, x, s]) => [h('dt', null, d ? ltr(d) : 'دون تاريخ'), h('dd', null, x, h('small', null, from(s, F.src)))]))],
-      h('p.fine', null, '«غير معلن» على بطاقة الخط تعني أننا لم نجد مصدرًا منشورًا. روجعت المعلومات في ', ltr(F.date), '.'),
+      off.length > 0 && [h('h3', null, L('أعمال لم يُذكر خطها', 'Work whose line is not named')), h('div.list.firms', null, off.map(line))],
+      (t === 'make' || t === 'care') && [h('h3', null, t === 'make' ? L('كيف يُصنع الأنبوب', 'How a pipe is made') : L('كيف يُصان الأنبوب', 'How a pipe is looked after')), h('div.how', null, F.guide[t].map(([id, title, text]) => h('figure', null, art(id), h('figcaption', null, h('b', null, tr(title)), tr(text))))), h('p.fine', null, L('المصدر: ', 'Source: '), from(F.guideSrc[t], F.src))],
+      news.length > 0 && [h('h3', null, t === 'make' ? L('معامل أُعلنت وموردون', 'Announced mills and suppliers') : t === 'care' ? L('أعمال صيانة معلنة', 'Announced maintenance') : L('مناقصات', 'Tenders')), h('dl', null, news.map(([, d, x, s]) => [h('dt', null, d ? ltr(tr(d)) : L('دون تاريخ', 'Undated')), h('dd', null, tr(x), h('small', null, from(s, F.src)))]))],
+      h('p.fine', null, L('«غير معلن» على بطاقة الخط تعني أننا لم نجد مصدرًا منشورًا. روجعت المعلومات في ', '“Not disclosed” on a line’s card means we found no published source. Last reviewed on '), ltr(F.date), '.'),
     ],
   };
 }
 
 // ---------------------------------------------------------------- on the card of a line
-export interface Facts { gem?: string; wiki?: string; way?: number; dia?: string; tag?: string }
+export interface Facts { gem?: string; wiki?: string; way?: number; /** smallest and largest diameter, in inches */ inch?: [number, number] | null }
 /** who made, laid, runs, maintains and inspects this line; null when it is not one of Iraq's */
 export function crewOf(app: App, w: Work, i: number, x: Facts): Kid {
   const r = w.row(i); if (!r) return null;
   const S = w.f.src, life = +app.store.pipes.l[i], own: Srcs = { ...(x.wiki ? { gem: [`Global Energy Monitor — ${x.gem}`, x.wiki] as [string, string] } : {}), ...(x.way ? { osm: [`OpenStreetMap — way ${x.way}`, `https://www.openstreetmap.org/way/${x.way}`] as [string, string] } : {}) };
   let guess = false;
-  const who = (p: Part[]) => p.map(([id, note, s, g]) => { const f = w.firms.get(id); if (g) guess = true; return h('div.who', null, f ? h('button', { onclick: () => app.select({ t: 'company', id }) }, f.ar) : id, g ? h('i', { title: 'المصدر لا يسمّي هذا الخط' }, 'استنتاج') : null, (note || s.length > 0) && h('small', null, note || null, note ? ' ' : null, from(s, S, own))); });
+  const who = (p: Part[]) => p.map(([id, note, s, g]) => { const f = w.firms.get(id); if (g) guess = true; return h('div.who', null, f ? h('button', { onclick: () => app.select({ t: 'company', id }) }, w.who(id)) : tr(id), g ? h('i', { title: L('المصدر لا يسمّي هذا الخط', 'The source does not name this line') }, L('استنتاج', 'Inferred')) : null, (note || s.length > 0) && h('small', null, note ? tr(note) : null, note ? ' ' : null, from(s, S, own))); });
   const row = (k: string, p: Part[] | undefined, none: Kid) => [h('dt', null, k), h('dd', null, p?.length ? who(p) : h('span.none', null, none))];
-  const how = r.how ? [r.how[0]] : howBySize(inches(x.dia, x.tag)), care = Array.isArray(r.care) ? r.care : null, off = life > 2, plan = life === 2, soon = life === 1;
+  const how = r.how ? [r.how[0]] : howBySize(x.inch ?? null), care = Array.isArray(r.care) ? r.care : null, off = life > 2, plan = life === 2, soon = life === 1;
   const known = r.make?.length || r.build?.length || r.run?.length;
   return h('section.crew', null,
-    h('h3', null, 'الشركات وراء الخط', toWork(app, 'build', 'كل الشركات')),
-    plan && h('p', null, known ? 'خط مقترح لم يُبنَ بعد.' : 'خط مقترح. لم تُعلن الشركات التي ستصنعه أو تنفّذه.'),
+    h('h3', null, L('الشركات وراء الخط', 'The companies behind it'), toWork(app, 'build', L('كل الشركات', 'All companies'))),
+    plan && h('p', null, known ? L('خط مقترح لم يُبنَ بعد.', 'A proposed line, not built yet.') : L('خط مقترح. لم تُعلن الشركات التي ستصنعه أو تنفّذه.', 'A proposed line. The companies that will make or lay it have not been announced.')),
     (!plan || known) && h('dl', null,
-      (!plan || r.make?.length) && row('صانع الأنابيب', r.make, 'غير معلن'),
-      how && !plan && [h('dt', null, 'طريقة الصنع'), h('dd', null, how.length > 0 && h('div.types', null, how.map((k) => h('figure', null, art(k), h('figcaption', null, HOW[k])))), h('small', null, r.how ? from(r.how[1], S, own) : [how.length ? 'الغالب بهذا القطر، والمصدر لا يذكرها. ' : 'كل الطرق ممكنة بهذا القطر، والمصدر لا يذكرها. ', from(w.f.guideSrc.make, S)]))],
-      (!plan || r.build?.length) && row('المنفّذ', r.build, 'غير معلن'),
-      r.care === 'run' && !off && !soon && !plan ? row('المشغّل والصيانة', r.run, 'غير معلن')
-        : [(!plan || r.run?.length) && row(off ? 'آخر مشغّل' : soon || plan ? 'سيشغّله' : 'المشغّل', r.run, 'غير معلن'), !plan && row('الصيانة', care ?? undefined, soon ? 'لم يبدأ تشغيله بعد.' : off ? `${LIFE_AR[life]}، ولا صيانة معلنة.` : r.run?.length ? 'على المشغّل عادةً. لم نجد من يسمّي شركة صيانة لهذا الخط.' : 'غير معلن')],
-      r.differ && [h('dt'), h('dd', null, h('small', null, 'المصادر تختلف في المشغّل.'))],
-      r.check?.length ? row('الفحص', r.check, null) : null,
-      r.log?.length ? [h('dt', null, 'سجل الخط'), h('dd', null, r.log.slice().reverse().map(([d, t, s]) => h('div.who', null, h('b', null, ltr(d)), h('small', null, t, ' ', from(s, S, own)))))] : null),
-    r.note && h('p.note', null, r.note[0], r.note[1].length > 0 && [' ', from(r.note[1], S, own)]),
-    guess && h('p.fine', null, '«استنتاج»: الشركة معروفة من مهامها أو من موقع الخط، والمصدر لا يسمّي هذا الخط.'));
+      (!plan || r.make?.length) && row(L('صانع الأنابيب', 'Pipe maker'), r.make, L('غير معلن', 'Not disclosed')),
+      how && !plan && [h('dt', null, L('طريقة الصنع', 'How it was made')), h('dd', null, how.length > 0 && h('div.types', null, how.map((k) => h('figure', null, art(k), h('figcaption', null, L(...HOW[k]))))), h('small', null, r.how ? from(r.how[1], S, own) : [how.length ? L('الغالب بهذا القطر، والمصدر لا يذكرها. ', 'The usual way at this diameter; the source does not say. ') : L('كل الطرق ممكنة بهذا القطر، والمصدر لا يذكرها. ', 'Every way is possible at this diameter; the source does not say. '), from(w.f.guideSrc.make, S)]))],
+      (!plan || r.build?.length) && row(L('المنفّذ', 'Laid by'), r.build, L('غير معلن', 'Not disclosed')),
+      r.care === 'run' && !off && !soon && !plan ? row(L('المشغّل والصيانة', 'Run and maintained by'), r.run, L('غير معلن', 'Not disclosed'))
+        : [(!plan || r.run?.length) && row(off ? L('آخر مشغّل', 'Last operator') : soon || plan ? L('سيشغّله', 'Will be run by') : L('المشغّل', 'Operator'), r.run, L('غير معلن', 'Not disclosed')), !plan && row(L('الصيانة', 'Maintenance'), care ?? undefined, soon ? L('لم يبدأ تشغيله بعد.', 'Not in service yet.') : off ? L(`${lifeOf(life)}، ولا صيانة معلنة.`, `${lifeOf(life)}; no maintenance announced.`) : r.run?.length ? L('على المشغّل عادةً. لم نجد من يسمّي شركة صيانة لهذا الخط.', 'Usually the operator’s job. We found nobody naming a maintenance company for this line.') : L('غير معلن', 'Not disclosed'))],
+      r.differ && [h('dt'), h('dd', null, h('small', null, L('المصادر تختلف في المشغّل.', 'Sources differ on the operator.')))],
+      r.check?.length ? row(L('الفحص', 'Inspection'), r.check, null) : null,
+      r.log?.length ? [h('dt', null, L('سجل الخط', 'History')), h('dd', null, r.log.slice().reverse().map(([d, t, s]) => h('div.who', null, h('b', null, ltr(tr(d))), h('small', null, tr(t), ' ', from(s, S, own)))))] : null),
+    r.note && h('p.note', null, tr(r.note[0]), r.note[1].length > 0 && [' ', from(r.note[1], S, own)]),
+    guess && h('p.fine', null, L('«استنتاج»: الشركة معروفة من مهامها أو من موقع الخط، والمصدر لا يسمّي هذا الخط.', '“Inferred”: the company is known from its duties or from where the line runs; the source does not name this line.')));
 }
 
 // ---------------------------------------------------------------- on the card of a company
 export function firmOf(app: App, w: Work, f: Firm): Kid {
   const t = TABS.filter((x) => f.did?.[x]); if (!t.length) return null;
   return [
-    h('h3', null, 'عملها في أنابيب العراق'), h('dl', null, t.map((x) => [h('dt', null, VERB[x]), h('dd', null, f.did![x])])),
-    t.map((x) => { const l = w.linesOf(f.id, x).sort((a, b) => w.km(b) - w.km(a)), g = l.filter((i) => w.guessed(f.id, x, i)).length; return l.length > 0 && [h('h3', null, `${{ make: 'خطوط صنعت أنابيبها', build: 'خطوط نفّذتها', care: 'خطوط تشغّلها أو تصونها', check: 'خطوط فحصتها' }[x]} (${l.length})`), g > 0 && h('p.fine', { style: { margin: '-2px 0 8px' } }, g === l.length ? 'استنتاج من مهامها، فالمصادر لا تسمّي هذه الخطوط.' : `${g} منها استنتاج من مهامها، فالمصادر لا تسمّيها.`), h('div.list', null, l.slice(0, 14).map((i) => pipeRow(app, i, w.km(i) ? 'IRQ' : null))), l.length > 14 && h('p.fine', null, `و${l.length - 14} غيرها، كلها مضاءة على الخريطة بزر «أظهر خطوطها فقط».`)]; }),
-    f.s?.length ? h('div.srcs', null, 'مصادر العمل في العراق: ', from(f.s, w.f.src)) : null,
+    h('h3', null, L('عملها في أنابيب العراق', 'Its work on Iraq’s pipelines')), h('dl', null, t.map((x) => [h('dt', null, L(...VERB[x])), h('dd', null, tr(f.did![x]!))])),
+    t.map((x) => { const l = w.linesOf(f.id, x).sort((a, b) => w.km(b) - w.km(a)), g = l.filter((i) => w.guessed(f.id, x, i)).length; return l.length > 0 && [h('h3', null, `${{ make: L('خطوط صنعت أنابيبها', 'Lines whose pipes it made'), build: L('خطوط نفّذتها', 'Lines it laid'), care: L('خطوط تشغّلها أو تصونها', 'Lines it runs or maintains'), check: L('خطوط فحصتها', 'Lines it inspected') }[x]} (${l.length})`), g > 0 && h('p.fine', { style: { margin: '-2px 0 8px' } }, g === l.length ? L('استنتاج من مهامها، فالمصادر لا تسمّي هذه الخطوط.', 'Inferred from its duties; the sources do not name these lines.') : L(`${g} منها استنتاج من مهامها، فالمصادر لا تسمّيها.`, `${g} of them inferred from its duties; the sources do not name them.`)), h('div.list', null, l.slice(0, 14).map((i) => pipeRow(app, i, w.km(i) ? 'IRQ' : null))), l.length > 14 && h('p.fine', null, L(`و${l.length - 14} غيرها، كلها مضاءة على الخريطة بزر «أظهر خطوطها فقط».`, `And ${l.length - 14} more, all lit on the map by “Show only its lines”.`))]; }),
+    f.s?.length ? h('div.srcs', null, L('مصادر العمل في العراق: ', 'Sources for its work in Iraq: '), from(f.s, w.f.src)) : null,
   ];
 }

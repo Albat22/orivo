@@ -42,9 +42,9 @@ float heightAt(vec2 tile, vec2 f, float z, float want, vec2 ll){
   float acc = 0., left = 1.;
   for (float L = min(floor(want), uGeoMax); L >= max(uGeoMin, floor(want) - 4.); L -= 1.) {
     float k = exp2(L - z); vec2 c = tile * k; vec2 T = floor(c + f * k); vec2 q = (c - T) + f * k;
-    vec2 sl = mod(T, uGS); vec4 s = texelFetch(uGeoSlots, ivec2(sl.y * uGS + sl.x, mod(L, uGL)), 0);
+    vec2 sl = mod(T, uGS); vec4 s = texelFetch(uGeoSlots, ivec2(sl.y * uGS + sl.x, mod(L, uGL)), 0);   // see TileCache
     if (s.w > 0. && s.x == T.x && s.y == T.y && s.z == L) {
-      vec2 p = clamp(q * 256. - .5, 0., 254.999), fl = floor(p), r = p - fl; ivec3 b = ivec3(ivec2(sl * 256. + fl), int(mod(L, uGL)));
+      vec2 p = clamp(q * 256. - .5, 0., 254.999), fl = floor(p), r = p - fl; ivec3 b = ivec3(ivec2(fl), int(s.w) - 1); s.w = min(1., fract(s.w) * 1.002);
       float h = mix(mix(hdec(texelFetch(uGeo, b, 0)), hdec(texelFetch(uGeo, b + ivec3(1,0,0), 0)), r.x),
                     mix(hdec(texelFetch(uGeo, b + ivec3(0,1,0), 0)), hdec(texelFetch(uGeo, b + ivec3(1,1,0), 0)), r.x), r.y);
       acc += left * s.w * h; left *= 1. - s.w;

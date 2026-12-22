@@ -1,6 +1,7 @@
 import { D2R, R, add, bearing, clamp, cross, distKm, dot, frame, len, lerp, norm, slerp, smooth, toEcef, toLonLat, viewProj, wrapLon, type V3 } from '../core/geo';
 
 export interface View { lon: number; lat: number; range: number; tilt: number; heading: number }
+export const inOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 export const MIN_RANGE = 2.2, MAX_RANGE = 26000, MAX_TILT = 1.36;
 
 /** The camera looks at a ground point from `range` km away, tilted from the vertical and turned to `heading` (radians). */
@@ -26,6 +27,8 @@ export class Camera implements View {
   onUser: () => void = () => {};
   onTap: (x: number, y: number, kind: string) => void = () => {};
   onHover: (x: number, y: number) => void = () => {};
+  /** a long press, or the right button without a drag */
+  onHold: (x: number, y: number) => void = () => {};
   reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(private el: HTMLElement) { this.bind(); }
@@ -54,6 +57,10 @@ export class Camera implements View {
       if (!this.pointers.size) {
         this.lon += v.lon * dt; this.lat += v.lat * dt; this.heading += v.head * dt; this.tilt += v.tilt * dt;
         v.lon *= d; v.lat *= d; v.head *= d; v.tilt *= d;
+        // below about a pixel and a half per second nobody sees a glide, but the sharp picture would have to wait for it
+        const px = this.kmPerPx, turn = 1.5 / (this.h * 0.5);
+        if (Math.hypot(v.lon * Math.cos(this.lat * D2R), v.lat) * 111 < px * 1.5) v.lon = v.lat = 0;
+        if (Math.abs(v.head) < turn) v.head = 0; if (Math.abs(v.tilt) < turn) v.tilt = 0;
       }
       if (this.goalRange && Math.abs(Math.log(this.goalRange / this.range)) > 0.0008) {
         const a = this.anchor && this.pick(this.anchor[0], this.anchor[1]);
@@ -64,8 +71,8 @@ export class Camera implements View {
     this.range = clamp(this.range, MIN_RANGE, MAX_RANGE);
     this.lat = clamp(this.lat, -86, 86);
     this.lon = wrapLon(this.lon);
-    for (const i of [0, 1]) this.offset[i] += (this.offsetGoal[i] - this.offset[i]) * (1 - Math.exp(-dt * 6));
-    this.h0 += (this.groundAt(this.lon, this.lat) - this.h0) * (1 - Math.exp(-dt * 8));
+    for (const i of [0, 1]) { const g = this.offsetGoal[i], d = g - this.offset[i]; this.offset[i] = Math.abs(d) < 3e-4 ? g : this.offset[i] + d * (1 - Math.exp(-dt * 6)); }
+    const h = this.groundAt(this.lon, this.lat), dh = h - this.h0; this.h0 = Math.abs(dh) < this.kmPerPx * 0.05 ? h : this.h0 + dh * (1 - Math.exp(-dt * 8));
     this.tilt = clamp(this.tilt, 0, this.maxTilt());
     this.compute();
     // never dive under a mountain between the eye and the target
@@ -138,9 +145,8 @@ export class Camera implements View {
   }
   set(v: Partial<View>) { this.stop(); Object.assign(this, v); }
 
-  /** Smooth zoom-out, travel, zoom-in (van Wijk & Nuij), so long trips never race across the ground. */
-  flyTo(to: Partial<View>, o: { dur?: number; speed?: number } = {}): Promise<boolean> {
-    this.stop();
+  /** Smooth zoom-out, travel, zoom-in (van Wijk & Nuij), so long trips never race across the ground. `at(k)`, k from 0 to 1, puts the view there */
+  route(to: Partial<View>): { goal: View; S: number; turn: number; at: (k: number) => void } {
     const a = this.view, b = { ...a, ...to }, A = toEcef(a.lon, a.lat).map((v) => v / R) as V3, B = toEcef(b.lon, b.lat).map((v) => v / R) as V3;
     const u1 = distKm(a.lon, a.lat, b.lon, b.lat), dh = Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading));
     const rho = 1.25, w0 = a.range, w1 = b.range, r2 = rho * rho;
@@ -153,18 +159,17 @@ export class Camera implements View {
       at = (s) => [clamp((w0 * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0))) / (r2 * u1), 0, 1), (w0 * Math.cosh(r0)) / Math.cosh(rho * s + r0)];
     }
     const turn = Math.max(Math.abs(dh), Math.abs(b.tilt - a.tilt));
-    const dur = this.reduced ? 0.01 : (o.dur ?? clamp(Math.max(S * 0.95, turn * 1.3), 0.7, 6) / (o.speed ?? 1));
-    this.goal = b;
-    return new Promise((done) => {
-      this.flight = {
-        t: 0, dur, done, ease: (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
-        step: (k) => {
-          const [u, w] = at(k * S);
-          [this.lon, this.lat] = k >= 1 ? [b.lon, b.lat] : toLonLat(slerp(A, B, u));
-          this.range = k >= 1 ? b.range : w; this.tilt = lerp(a.tilt, b.tilt, k); this.heading = a.heading + dh * k;
-        },
-      };
-    });
+    return { goal: b, S, turn, at: (k) => {
+      const [u, w] = at(k * S);
+      [this.lon, this.lat] = k >= 1 ? [b.lon, b.lat] : toLonLat(slerp(A, B, u));
+      this.range = k >= 1 ? b.range : w; this.tilt = lerp(a.tilt, b.tilt, k); this.heading = a.heading + dh * k;
+    } };
+  }
+  flyTo(to: Partial<View>, o: { dur?: number; speed?: number } = {}): Promise<boolean> {
+    this.stop();
+    const { goal, S, turn, at } = this.route(to), dur = this.reduced ? 0.01 : (o.dur ?? clamp(Math.max(S * 0.95, turn * 1.3), 0.7, 6) / (o.speed ?? 1));
+    this.goal = goal;
+    return new Promise((done) => { this.flight = { t: 0, dur, done, ease: inOut, step: at }; });
   }
   zoomBy(f: number, x?: number, y?: number) {
     if (this.flight || this.follow) this.stop();
@@ -176,7 +181,7 @@ export class Camera implements View {
   private pointers = new Map<number, { x: number; y: number }>();
   private bind() {
     const el = this.el;
-    let grab: [number, number] | null = null, moved = 0, downAt = 0, mode = '', last = { x: 0, y: 0, t: 0 }, pinch: any = null, lastTap = { t: 0, x: 0, y: 0 };
+    let grab: [number, number] | null = null, moved = 0, downAt = 0, mode = '', hold = 0, held = false, last = { x: 0, y: 0, t: 0 }, pinch: any = null, lastTap = { t: 0, x: 0, y: 0 };
     const local = (e: { clientX: number; clientY: number }) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const two = () => {
       const [a, b] = [...this.pointers.values()];
@@ -189,7 +194,8 @@ export class Camera implements View {
       const p = local(e);
       this.cut = this.goal; this.stop(); this.onUser();
       this.pointers.set(e.pointerId, p);
-      last = { ...p, t: e.timeStamp };
+      last = { ...p, t: e.timeStamp }; clearTimeout(hold); held = false;
+      if (e.pointerType === 'touch' && this.pointers.size === 1) hold = window.setTimeout(() => { if (this.pointers.size === 1 && moved <= 6) { held = true; this.onHold(p.x, p.y); } }, 520);
       if (this.pointers.size === 1) { moved = 0; downAt = last.t; mode = e.button === 2 || e.ctrlKey || e.shiftKey ? 'turn' : 'pan'; grab = this.pick(p.x, p.y); }
       else if (this.pointers.size === 2) { mode = 'pinch'; pinch = { ...two(), range: this.range, heading: this.heading, tilt: this.tilt, kind: '' }; grab = this.pick(pinch.x, pinch.y); moved = 99; }
     });
@@ -224,9 +230,11 @@ export class Camera implements View {
     });
     const end = (e: PointerEvent) => {
       if (!this.pointers.delete(e.pointerId)) return;
+      clearTimeout(hold);
       const now = e.timeStamp, p = local(e);
       if (now - last.t > 70) this.vel = { lon: 0, lat: 0, head: 0, tilt: 0 };
-      if (e.type === 'pointerup' && mode === 'pan' && moved <= 6 && now - downAt < 450) {
+      if (e.type === 'pointerup' && mode === 'turn' && e.button === 2 && moved <= 4) this.onHold(p.x, p.y);
+      if (e.type === 'pointerup' && mode === 'pan' && !held && moved <= 6 && now - downAt < 450) {
         this.vel = { lon: 0, lat: 0, head: 0, tilt: 0 };
         if (now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) { this.zoomBy(0.42, p.x, p.y); lastTap.t = 0; }
         else { lastTap = { t: now, ...p }; this.onTap(p.x, p.y, e.pointerType); }

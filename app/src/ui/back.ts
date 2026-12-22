@@ -1,6 +1,6 @@
 import type { App } from '../app';
 
-/** The browser's Back button undoes one step at a time — card, then lens, then country — and only then leaves the site.
+/** The browser's Back button undoes one step at a time — small window, ruler, card, lens, country — and only then leaves the site.
  *  Every step in adds a history entry numbered from the page's first one; steps taken back by hand remove theirs. */
 export function backSteps(app: App) {
   const at = (): number => history.state?.orivo ?? 0, mark = (n: number) => history.replaceState({ orivo: n, run }, '', location.href);
@@ -15,7 +15,7 @@ export function backSteps(app: App) {
   };
   // a click may pass through several states; only where it ends counts
   const later = () => { if (!queued) { queued = true; setTimeout(sync); } };
-  app.on((w) => { if (w === 'sel' || w === 'lens' || w === 'tour') later(); });
+  app.on((w) => { if (['sel', 'lens', 'tour', 'pop', 'ruler'].includes(w)) later(); });
   later();
   addEventListener('popstate', async (e) => {
     const s = e.state; if (s?.orivo === undefined) return;   // an address typed over this one: see hashchange

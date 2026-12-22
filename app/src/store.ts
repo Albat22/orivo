@@ -1,13 +1,16 @@
 import { coords, loadJson, loadPack, loadRaw, varints, type Pack } from './core/pack';
 import { distKm } from './core/geo';
+import { L, lang, list, nm } from './core/lang';
 import { Work, type WorkFile } from './work';
 
 /** Everything the map knows, in the compact shape the build script wrote. Heavy detail files load on first use. */
 export interface Pipes {
-  cc: string[]; s: string; l: string; q: string; src: string; off: string; km: number[]; y: number[]; w: number[]; c: number[][];
+  cc: string[]; s: string; l: string; q: string; src: string; off: string; km: number[]; /** published length, where the route is only drawn between two ends and differs from it */ len: Record<string, number>; y: number[]; w: number[]; c: number[][];
   ck: Record<string, number[]>; bb: [number, number, number, number][]; n: Record<string, string>; e: Record<string, string>; g: Record<string, number[]>; pid: string[];
+  /** published diameters, small to large: nominal inches, or millimetres where the source gives those */
+  din: Record<string, number[]>; dmm: Record<string, number[]>;
 }
-export interface Gem { trk: string; pid: string; n: string; sg?: string; st: string; fuel?: string; alt?: string; cap?: string; boed?: number; bcm?: number; dia?: string; len?: number; own?: string; par?: string; y?: string; from?: string; to?: string; ctry?: string; acc?: string; wiki?: string; upd?: string; fsrc?: string; stop?: string; cost?: string }
+export interface Gem { trk: string; pid: string; n: string; sg?: string; st: string; fuel?: string; alt?: string; cap?: string; boed?: number; bcm?: number; dia?: string; len?: number; own?: string; par?: string; y?: string; from?: string; to?: string; ctry?: string; acc?: string; wiki?: string; upd?: string; fsrc?: string; stop?: string; cost?: string; /** a page with a figure GEM lacks or has wrong */ also?: [string, string] }
 export interface PipesMore { gem: Gem[]; t: Record<string, Record<string, string>>; w: Record<string, number[]>; wn: Record<string, number>; co: Record<string, [string, number]>; nogeo: any[] }
 export interface Fac { k: string; s: string; st: string; xy: number[]; a: number[]; n: string[]; e: Record<string, string>; p: Record<string, number> }
 export interface Country { a3: string; ar: string; en: string; at: [number, number]; r: number; km: Record<string, number>; n: Record<string, number>; po: number; pg: number; fl: number[]; lng?: Record<string, number> }
@@ -62,11 +65,19 @@ export class Store {
   }
   async wells() { const p = await loadPack('wells'), n = p.n[0], d = varints(p.xy as Uint8Array, n * 2), xy = new Float64Array(n * 2); for (let i = 0, x = 0, y = 0; i < n * 2; i += 2) { x += d[i]; y += d[i + 1]; xy[i] = x / 1e5; xy[i + 1] = y / 1e5; } return { n, xy, s: p.s as Uint8Array }; }
   places = () => loadRaw('places');
+  /** English names of the places, line for line; '' where there is none */
+  placesEn = async () => new TextDecoder().decode(await loadRaw('places-en')).split('\n');
 
-  name(i: number) { const p = this.pipes; return p.n[i] ?? `${SUB_AR[p.s[i]]} بلا اسم`; }
+  /** a line's name in the language on screen, and the one it goes by in the other */
+  name(i: number) { const p = this.pipes; return (lang === 'en' && p.e[i]) || p.n[i] || L(`${subOf(p.s[i])} بلا اسم`, `Unnamed ${subOf(p.s[i]).toLowerCase()}`); }
+  alt(i: number) { const p = this.pipes; return lang === 'en' ? (p.e[i] ? p.n[i] : '') : p.e[i]; }
+  site(i: number) { const F = this.fac!; return (lang === 'en' && F.e[i]) || F.n[i]; }
+  siteAlt(i: number) { const F = this.fac!; return lang === 'en' ? (F.e[i] ? F.n[i] : '') : F.e[i]; }
   countries(i: number) { return this.pipes.c[i].map((c) => this.pipes.cc[c]); }
-  ar(a3: string) { return a3 === 'SEA' ? 'في البحر' : this.country.get(a3)?.ar ?? a3; }
+  land(a3: string) { const c = this.country.get(a3); return a3 === 'SEA' ? L('في البحر', 'At sea') : c ? nm(c) : a3; }
   /** km of the feature inside one country, or its whole length */
+  /** how long the pipe is: as published where the map has no real route, else as measured on the map */
+  long(i: number, a3: string | null = null) { const p = this.pipes, v = p.len[i]; return v === undefined ? this.kmIn(i, a3) : a3 ? Math.round((v * this.kmIn(i, a3) * 10) / (p.km[i] || 1)) / 10 : v; }
   kmIn(i: number, a3: string | null) {
     const p = this.pipes;
     if (!a3) return p.km[i];
@@ -86,14 +97,33 @@ export class Store {
     for (let k = 0, o = 0; k < net.n.length; o += net.n[k++]) { const f = net.f[k]; if (ids.has(f) && net.n[k] > (best.get(f)?.[0] ?? 1)) best.set(f, [net.n[k], o + (net.n[k] >> 1)]); }
     return new Map([...best].map(([f, [, j]]) => [f, [net.xy[j * 2], net.xy[j * 2 + 1]]]));
   }
-  nearestFac(lon: number, lat: number, km: number): { i: number; d: number } | null {
-    const F = this.fac; if (!F) return null;
-    let best: any = null;
-    for (let i = 0; i < F.k.length; i++) { if (Math.abs(F.xy[i * 2 + 1] - lat) > km / 100) continue; const d = distKm(lon, lat, F.xy[i * 2], F.xy[i * 2 + 1]); if (d < km && (!best || d < best.d)) best = { i, d }; }
-    return best;
+  /** sites within `km` of a point, the nearest first */
+  nearSites(lon: number, lat: number, km: number): { i: number; d: number }[] {
+    const F = this.fac, out: { i: number; d: number }[] = []; if (!F) return out;
+    for (let i = 0; i < F.k.length; i++) { if (F.k[i] === '-' || Math.abs(F.xy[i * 2 + 1] - lat) > km / 100) continue; const d = distKm(lon, lat, F.xy[i * 2], F.xy[i * 2 + 1]); if (d < km) out.push({ i, d }); }
+    return out.sort((a, b) => a.d - b.d);
+  }
+  nearestFac(lon: number, lat: number, km: number) { return this.nearSites(lon, lat, km)[0] ?? null; }
+  /** lines that pass within `km` of a point, the nearest first */
+  nearPipes(lon: number, lat: number, km: number, ok: (i: number) => boolean): { i: number; d: number }[] {
+    const net = this.full ?? this.net, B = this.pipes.bb, cy = 111.2, cx = cy * Math.max(0.05, Math.cos((lat * Math.PI) / 180)), bx = km / cx, by = km / cy, best = new Map<number, number>(), pass = new Map<number, boolean>();
+    for (let k = 0, o = 0; k < net.n.length; o += net.n[k++]) {
+      const f = net.f[k], b = B[f];
+      let go = pass.get(f); if (go === undefined) pass.set(f, (go = lon > b[0] - bx && lon < b[2] + bx && lat > b[1] - by && lat < b[3] + by && ok(f)));
+      if (!go) continue;
+      let m = best.get(f) ?? km * km;
+      for (let j = 1; j < net.n[k]; j++) {
+        const x = (net.xy[(o + j - 1) * 2] - lon) * cx, y = (net.xy[(o + j - 1) * 2 + 1] - lat) * cy, u = (net.xy[(o + j) * 2] - lon) * cx - x, v = (net.xy[(o + j) * 2 + 1] - lat) * cy - y, t = Math.min(1, Math.max(0, -(x * u + y * v) / (u * u + v * v || 1))), d = (x + u * t) ** 2 + (y + v * t) ** 2;
+        if (d < m) m = d;
+      }
+      if (m < km * km) best.set(f, m);
+    }
+    return [...best].map(([i, d]) => ({ i, d: Math.sqrt(d) })).sort((a, b) => a.d - b.d);
   }
 }
-export const SUB_AR: Record<string, string> = { 0: 'خط نفط', 1: 'خط غاز', 2: 'خط مكثفات' };
-export const LIFE_AR = ['عامل', 'قيد الإنشاء', 'مقترح', 'متوقف', 'مهجور'];
-export const QUAL_AR = ['مسار دقيق', 'مسار تقريبي', 'مسار تخطيطي (خط بين نقطتين)'];
-export const FKIND_AR = ['حقل', 'مصفاة', 'مرفأ نفطي', 'عوامة تحميل', 'محطة غاز مسال', 'معمل غاز', 'منشأة نفطية', 'منصة بحرية', 'ميناء', 'مجمع بتروكيماويات'];
+/** what a line carries, its state, how well its route is known, and the kinds of sites: in the language on screen */
+export const subOf = list([['خط نفط', 'Oil line'], ['خط غاز', 'Gas line'], ['خط مكثفات', 'Condensate line']]);
+export const lifeOf = list([['عامل', 'Operating'], ['قيد الإنشاء', 'Under construction'], ['مقترح', 'Proposed'], ['متوقف', 'Idle'], ['مهجور', 'Abandoned']]);
+export const qualOf = list([['مسار دقيق', 'Exact route'], ['مسار تقريبي', 'Approximate route'], ['مسار تخطيطي (خط بين نقطتين)', 'Schematic route (a line between two points)']]);
+export const kindOf = list([['حقل', 'Field'], ['مصفاة', 'Refinery'], ['مرفأ نفطي', 'Oil terminal'], ['عوامة تحميل', 'Loading buoy'], ['محطة غاز مسال', 'LNG terminal'], ['معمل أو محطة غاز', 'Gas plant or station'], ['منشأة نفطية', 'Oil facility'], ['منصة بحرية', 'Offshore platform'], ['ميناء', 'Port'], ['مجمع بتروكيماويات', 'Petrochemical complex']]);
+export const kindsOf = list([['الحقول', 'Fields'], ['المصافي', 'Refineries'], ['المرافئ النفطية', 'Oil terminals'], ['عوامات التحميل', 'Loading buoys'], ['محطات الغاز المسال', 'LNG terminals'], ['معامل ومحطات الغاز', 'Gas plants and stations'], ['المنشآت والمستودعات', 'Oil facilities and depots'], ['المنصات البحرية', 'Offshore platforms'], ['الموانئ', 'Ports'], ['البتروكيماويات', 'Petrochemicals']]);
