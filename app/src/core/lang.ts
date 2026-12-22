@@ -20,8 +20,10 @@ export const list = (a: [string, string][]) => (i: number | string) => L(...a[+i
 /** order of names in the language on screen */
 export const byName = (a: string, b: string) => a.localeCompare(b, lang);
 
+/** Şanlıurfa, Ḩumrānī: both faces keep these letters in files of their own, which the map has to have before it draws a name */
+const letters = () => Promise.all(["500 20px 'Reem Kufi Variable'", "400 14px 'Readex Pro Variable'"].map((f) => document.fonts.load(f, 'āşḨ'))).catch(() => {});
 export async function setLang(l: Lang) {
-  if (l === 'en') dict = await loadJson<Record<string, string>>('en');
+  if (l === 'en') [dict] = await Promise.all([loadJson<Record<string, string>>('en'), letters()]);
   lang = l;
   const e = document.documentElement; e.lang = l; e.dir = l === 'ar' ? 'rtl' : 'ltr';
 }
