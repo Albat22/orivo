@@ -39,6 +39,8 @@ export class Scene {
     this.lines = new LineRenderer(gl, this.terrain);
     this.points = new PointRenderer(gl, this.terrain, this.lines.quad);
     this.labels = new Labels(gl);
+    // a name can bring a font file of its own (Kırıkkale): it is drawn again as soon as the letters are there
+    document.fonts.addEventListener('loadingdone', () => this.labels.reset());
     // the exact number of screen pixels under the canvas, where the browser tells: with a zoom of 125 % a rounded guess would blur everything a little
     const seen = new ResizeObserver((e) => { const b = e[0].devicePixelContentBoxSize?.[0]; this.box = b ? [b.inlineSize, b.blockSize] : null; this.resize(); if (!this.paused && this.last) this.paint(0, performance.now()); });
     try { seen.observe(canvas, { box: 'device-pixel-content-box' }); } catch { seen.observe(canvas); }
