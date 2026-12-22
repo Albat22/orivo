@@ -78,6 +78,15 @@ body:not(.named) .brand{visibility:hidden}
 .legend button[aria-pressed=false]>i{box-shadow:none;filter:grayscale(1)}
 .legend.plain button>i{background:var(--dim);box-shadow:none}
 .legend button:hover span{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.fuel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
+.fuel button{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;min-height:60px;padding:8px 12px;border-radius:10px;border:1px solid var(--c);background:rgb(var(--pane)/.86);text-align:start;font-size:17px;font-weight:500;text-shadow:none;line-height:1.35;transition:background .2s,opacity .2s}
+.fuel button>i{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+.fuel small{display:block;font-size:11.5px;font-weight:350;color:var(--mut);font-variant-numeric:tabular-nums}
+.fuel small span{display:inline-block;margin-inline-end:7px}
+.fuel button:hover{background:var(--ink3)}
+.fuel button[aria-pressed=false]{border-color:var(--line);color:var(--mut)}.fuel button[aria-pressed=false]>i{background:none;box-shadow:inset 0 0 0 2px var(--dim)}
+.fuel [data-k=lines]:last-child:nth-child(odd){grid-column:1/-1;min-height:48px}
+.key{display:flex;align-items:center;gap:8px}.key i{width:9px;height:9px;border-radius:50%;background:#f4efe4}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .chips button{border:1px solid #ffffff38;border-radius:6px;padding:3px 10px;font-size:12.5px;background:rgb(var(--pane)/.5)}
 .chips button[aria-pressed=true]{background:var(--gyp);color:var(--ink);border-color:var(--gyp);text-shadow:none;font-weight:450}
@@ -239,6 +248,7 @@ html[lang=ar] #intro [lang=en],html[lang=en] #intro [lang=ar]{display:none}
   #lens>*{pointer-events:auto}
   #lens h1{font-size:25px}#lens .say{font-size:13.5px;line-height:1.65;margin-top:4px;max-width:34em}
   #lens .long{display:none}
+  .fuel{margin-top:10px;max-width:420px}.fuel button{min-height:52px;font-size:16px;padding:6px 11px}.fuel [data-k=lines]:last-child:nth-child(odd){min-height:44px}#lens .key{margin-top:7px}
   .legend{display:flex;gap:4px 14px;margin-top:8px;border:0;flex-wrap:wrap}
   .legend button,.legend .row{display:flex;gap:7px;width:auto;padding:5px 0;border:0;font-size:13px}.legend button>i,.legend .row>i{width:16px}.legend em{font-size:12px}
   .legend.many{display:none}

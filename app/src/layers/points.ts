@@ -36,13 +36,16 @@ export function iconAtlas(gl: GL) {
 const SYM_VS = `
 layout(location=0) in vec2 aQ; layout(location=1) in vec2 aLL; layout(location=2) in vec4 aA; layout(location=3) in vec4 aC;
 ${COMMON}${HEIGHT}${PLACE}
+uniform float uFar, uFront; uniform vec4 uFrom;
 out vec2 vQ; out vec4 vC; flat out float vI, vS;
 void main(){
   gl_Position = vec4(2., 2., 2., 1.); if (aC.a < .01) return;
-  vec3 u = upOf(aLL), g = u * R - uEye; float d = length(g); if (d > aA.z || dot(u, -g) < .03 * d) return;
+  vec3 u = upOf(aLL), g = u * R - uEye; float d = length(g), far = aA.z * uFar; if (d > far || dot(u, -g) < .03 * d) return;
+  float lit = 0.; if (uFrom.w < 1e8) { float a = acos(clamp(dot(u, uFrom.xyz), -1., 1.)) * R; if (a > uFrom.w) return; lit = smoothstep(uFrom.w - uFront * 2., uFrom.w, a); }
   vec3 rel = g + u * liftKm(aLL, d, uPx); vec4 c = uVP * vec4(rel * .98, 1.);
-  float z = clamp(1. - log2(max(d, 1.) / 25.) / 7., 0., 1.), s = mix(aA.x * .34, aA.x, z * z) * (1. + aA.w * .5), fade = smoothstep(aA.z, aA.z * .75, d);
-  c.xy += aQ * s * .5 / uView * c.w; gl_Position = c; vQ = aQ; vC = vec4(aC.rgb, aC.a * uAlpha * fade); vI = aA.y; vS = s;
+  float z = clamp(1. - log2(max(d, 1.) / 25.) / 7., 0., 1.), s = mix(aA.x * .34, aA.x, z * z) * (1. + aA.w * .5), fade = smoothstep(far, far * .75, d);
+  if (uFar > 1.) s = max(s * mix(1., .6, smoothstep(1800., 9000., d)), 2.6); s *= 1. + lit * .9;
+  c.xy += aQ * s * .5 / uView * c.w; gl_Position = c; vQ = aQ; vC = vec4(mix(aC.rgb, vec3(1.), lit * .55), aC.a * uAlpha * fade); vI = aA.y; vS = s;
 }`;
 const SYM_FS = `
 ${COMMON}
@@ -170,7 +173,9 @@ export class PointRenderer {
     const buf = buffer(this.gl, new Float32Array(v));
     return { buf, n: v.length / 12, vao: vao(this.gl, [{ size: 2, buf: this.quad }, ...[0, 1, 2].map((k) => ({ size: 4, buf, stride: 48, offset: k * 16, div: 1 }))]) };
   }
-  draw(kind: 'sym' | 'flame' | 'col' | 'arc', s: PointSet, alpha: number, cam: Camera, scene: (p: Program) => void, dpr: number) {
+  /** only sites within this many km (the last number) of a point of the globe are drawn; the outermost `front` km shine */
+  from: [number, number, number, number] = [0, 0, 1, 1e9]; front = 90;
+  draw(kind: 'sym' | 'flame' | 'col' | 'arc', s: PointSet, alpha: number, cam: Camera, scene: (p: Program) => void, dpr: number, reach = 1) {
     if (alpha < 0.01 || !s.n) return;
     const gl = this.gl, p = (kind === 'sym' ? this.sym : kind === 'flame' ? this.flame : kind === 'col' ? this.colp : this.arc).use();
     scene(p);
@@ -178,6 +183,7 @@ export class PointRenderer {
     if (kind === 'sym') p.tex('uIcons', this.icons);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.depthMask(false);
     p.f('uPx', cam.fy * cam.h * 0.5).f('uPR', dpr).v2('uView', cam.w / 2, cam.h / 2).f('uAlpha', alpha);
+    if (kind === 'sym') p.f('uFar', reach).f('uFront', this.front).v4('uFrom', this.from);
     gl.bindVertexArray(s.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.n);
   }

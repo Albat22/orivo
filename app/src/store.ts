@@ -12,7 +12,7 @@ export interface Pipes {
 }
 export interface Gem { trk: string; pid: string; n: string; sg?: string; st: string; fuel?: string; alt?: string; cap?: string; boed?: number; bcm?: number; dia?: string; len?: number; own?: string; par?: string; y?: string; from?: string; to?: string; ctry?: string; acc?: string; wiki?: string; upd?: string; fsrc?: string; stop?: string; cost?: string; /** a page with a figure GEM lacks or has wrong */ also?: [string, string] }
 export interface PipesMore { gem: Gem[]; t: Record<string, Record<string, string>>; w: Record<string, number[]>; wn: Record<string, number>; co: Record<string, [string, number]>; nogeo: any[] }
-export interface Fac { k: string; s: string; st: string; xy: number[]; a: number[]; n: string[]; e: Record<string, string>; p: Record<string, number> }
+export interface Fac { k: string; s: string; /** what a field gives: 1 oil, 2 gas, 3 both, 0 not a field */ f: string; st: string; xy: number[]; a: number[]; n: string[]; e: Record<string, string>; p: Record<string, number> }
 export interface Country { a3: string; ar: string; en: string; at: [number, number]; r: number; km: Record<string, number>; n: Record<string, number>; po: number; pg: number; fl: number[]; lng?: Record<string, number> }
 export interface Geo { countries: Country[]; places: [string, string, number, number, number, number][]; seas: [string, string, number, number, number][]; admin: [string, string, number, number, string][]; stats: any; versions: Record<string, string>; flareWorld: number[]; flareYears: number[] }
 export interface Company { id: string; ar: string; en: string; ab?: string; ty: string; own?: string; c: string; city?: { ar: string; en: string }; hq?: [number, number]; web?: string; about?: string; cc?: string[]; src?: [string, string][]; p?: number[]; f?: number[] }
@@ -63,7 +63,9 @@ export class Store {
     const m = Float32Array.from(varints(p.v as Uint8Array, n * 11), (v) => v / 10);   // one block of n per year, Mm³
     return (this.flares = { n, xy, v: m, c: p.c as Uint8Array, name: p.name as Uint16Array, op: p.op as Uint16Array, more });
   }
-  async wells() { const p = await loadPack('wells'), n = p.n[0], d = varints(p.xy as Uint8Array, n * 2), xy = new Float64Array(n * 2); for (let i = 0, x = 0, y = 0; i < n * 2; i += 2) { x += d[i]; y += d[i + 1]; xy[i] = x / 1e5; xy[i + 1] = y / 1e5; } return { n, xy, s: p.s as Uint8Array }; }
+  private drilled: Promise<{ n: number; xy: Float64Array; s: Uint8Array }> | null = null;
+  wells() { return (this.drilled ??= this.readWells().catch((e) => { this.drilled = null; throw e; })); }
+  private async readWells() { const p = await loadPack('wells'), n = p.n[0], d = varints(p.xy as Uint8Array, n * 2), xy = new Float64Array(n * 2); for (let i = 0, x = 0, y = 0; i < n * 2; i += 2) { x += d[i]; y += d[i + 1]; xy[i] = x / 1e5; xy[i + 1] = y / 1e5; } return { n, xy, s: p.s as Uint8Array }; }
   places = () => loadRaw('places');
   /** English names of the places, line for line; '' where there is none */
   placesEn = async () => new TextDecoder().decode(await loadRaw('places-en')).split('\n');

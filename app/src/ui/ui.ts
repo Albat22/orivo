@@ -1,13 +1,13 @@
 import { distKm } from '../core/geo';
 import { L, keepLang, lang, nm, setLang, type Lang } from '../core/lang';
-import { FULL, LENSES, packShow, type App, type LensId } from '../app';
+import { FULL, START, LENSES, packShow, type App, type LensId } from '../app';
 import { FKIND, kindOf, lifeOf, subOf } from '../store';
 import { DIAC, DIAS, LIFEC, NONE, QUALC, SUBC, YEARC, YEARS, type RGB } from '../style';
 import { inchText, sizeOf, wide } from '../size';
 import { cardFor, pipeRow, rgb, yearBars, type Card } from './cards';
 import { backSteps } from './back';
 import { Ink } from './ink';
-import { keepDark, keepShow, panelFor, savedList, setSaved } from './panels';
+import { keepDark, panelFor, savedList, setSaved } from './panels';
 import { colorPick, showGrid } from './show';
 import { $, big, bpd, fill, fold, h, icon, kms, n1, num, pct, svg, type Kid } from './dom';
 
@@ -34,6 +34,7 @@ export class UI {
       if (w === 'tour') this.story();
       if (w === 'dark') { this.darkNow(); if (app.panel === 'layers') this.sheet(true); }
       if (w === 'show') { this.pop(); if (app.panel === 'layers') this.sheet(true); }
+      if (w === 'wells' && app.lens === 'net') this.lens();
       if (w === 'pop') this.pop();
       if (w === 'ruler') this.rulerNow();
       if (w === 'fail') this.toast(L('تعذّر تحميل هذه الطبقة. تحقق من الاتصال.', 'This layer could not be loaded. Check the connection.'));
@@ -120,18 +121,27 @@ export class UI {
     const scope = c && a.lens !== 'exports' && h('button.scope', { onclick: () => a.setCountry(null), 'aria-label': L(`إلغاء تحديد ${cn}`, `Leave ${cn}`) }, cn, icon('close', 14));
     const out = a.lens !== 'net' && h('button.out', { onclick: () => a.setLens('net') }, icon('back', 15), L('الشبكة', 'Network'));
     const SUB = [L('نفط', 'Oil'), L('غاز', 'Gas'), L('مكثفات', 'Condensate')];
-    // when the lines wear other colours, these are switches and no longer a key to the colours
-    const subs = () => h(a.lens === 'net' && by !== 'sub' ? 'div.legend.plain' : 'div.legend', null, SUB.map((n, i) => h('button', { 'aria-pressed': String(a.look.subs[i]), onclick: () => a.toggleSub(i), title: a.look.subs[i] ? L(`أخفِ خطوط ${n}`, `Hide ${n.toLowerCase()} lines`) : L(`أظهر خطوط ${n}`, `Show ${n.toLowerCase()} lines`) }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, `${big(T.sub[i])} ${L('كم', 'km')}`))));
+    const subs = () => h('div.legend', null, SUB.map((n, i) => h('button', { 'aria-pressed': String(a.look.subs[i]), onclick: () => a.toggleSub(i), title: a.look.subs[i] ? L(`أخفِ خطوط ${n}`, `Hide ${n.toLowerCase()} lines`) : L(`أظهر خطوط ${n}`, `Show ${n.toLowerCase()} lines`) }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, `${big(T.sub[i])} ${L('كم', 'km')}`))));
     const top = (rows: { t: string; v: number; s: string; go?: () => void; c?: string }[]) => { const m = Math.max(...rows.map((r) => r.v), 1e-9); return h('div.rank.long', null, rows.map((r) => h('button', { onclick: r.go }, h('span', null, h('bdi', null, r.t)), h('em', null, r.s), h('i', { style: { '--v': `${(r.v / m) * 100}%`, '--c': r.c ?? '' } })))); };
+    // the switches for oil, gas and the pipelines themselves, large and in front
+    const N = a.atlas.fieldN, W = a.atlas.wellN, site = (i: number) => (c ? '' : [h('span', null, L(`${num(W[i])} بئر`, `${num(W[i])} wells`)), ' ', h('span', null, L(`${num(N[i] + N[2])} حقل`, `${num(N[i] + N[2])} fields`))]), far = (i: number) => `${big(T.sub[i])} ${L('كم', 'km')}`;
+    const press = (on: boolean, t: string, s: Kid, col: string, f: () => void, k: string) => h('button', { 'aria-pressed': String(on), 'data-k': k, style: { '--c': col }, onclick: f, title: on ? L(`أخفِ ${t}`, `Hide ${t.toLowerCase()}`) : L(`أظهر ${t}`, `Show ${t.toLowerCase()}`) }, h('i'), h('span', null, t, s && h('small', null, s)), icon(on ? 'eye' : 'off', 18));
+    const fuel = () => h('div.fuel', { role: 'group', 'aria-label': L('أظهر أو أخفِ', 'Show or hide') }, SUB.map((n, i) => (i < 2 || a.lined) && press(a.look.subs[i], L('ال' + n, n), a.lined ? far(i) : site(i), by === 'sub' || !a.lined ? rgb(SUBC[i]) : 'var(--dim)', () => a.toggleSub(i), ['oil', 'gas', 'con'][i])), press(a.show.lines, L('الأنابيب', 'Pipelines'), a.lined ? '' : L('اضغط لإظهارها', 'Press to show them'), 'var(--gyp)', () => a.setShow({ lines: !a.show.lines }), 'lines'));
     let k: Kid[] = [];
-    if (a.lens === 'net') {
+    if (a.lens === 'net' && !a.lined) {
+      k = [
+        h('h1', null, c ? L(`آبار وحقول ${cn}`, `Wells and fields of ${cn}`) : L('آبار النفط والغاز', 'Oil and gas wells')), fuel(),
+        h('p.fine.key', null, h('i'), L('حقل فيه نفط وغاز معًا', 'A field with both oil and gas')),
+        h('p.fine.long', null, L('الآبار المفردة معروفة للشرق الأوسط وجواره فقط، والحقول للعالم كله. القوائم ناقصة بطبيعتها.', 'Single wells are known for the Middle East and its neighbours only, fields for the whole world. The lists are incomplete by nature.')),
+      ];
+    } else if (a.lens === 'net') {
       const life = [0, 1, 2, 3, 4].map(lifeOf);
       const keys: [string, RGB][] = by === 'life' ? life.map((t, i) => [t, LIFEC[i]]) : by === 'qual' ? [L('دقيق', 'Exact'), L('تقريبي', 'Approximate'), L('تخطيطي', 'Schematic')].map((t, i) => [t, QUALC[i]]) : by === 'year' ? [...YEARC.map((x, i): [string, RGB] => [i ? (i === 5 ? L('بعد 2015', 'After 2015') : `${YEARS[i]}–${YEARS[i + 1]}`) : L('قبل 1960', 'Before 1960'), x]), [L('غير معروفة', 'Not known'), NONE]]
         : by === 'dia' ? [...DIAC.map((x, i): [string, RGB] => [i === 4 ? L(`${DIAS[4]} عقدة فأكثر`, `${DIAS[4]}″ and wider`) : i ? L(`${DIAS[i]}–${DIAS[i + 1]} عقدة`, `${DIAS[i]}–${DIAS[i + 1]}″`) : L(`أقل من ${DIAS[1]} عقدة`, `Under ${DIAS[1]}″`), x]), [L('غير معلن', 'Not disclosed'), NONE]] : [];
       k = [
         h('h1', null, c ? L(`شبكة ${cn}`, `The network of ${cn}`) : L('شبكة النفط والغاز', 'The oil and gas network')),
         h('p.say', null, h('b', null, `${big(T.km)} ${L('كم', 'km')}`), c ? L(' من الخطوط. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.', ' of lines. Touch any line to see its diameter, its length and who runs it.') : L(` من الخطوط في ${T.countries} دولة. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.`, ` of lines in ${T.countries} countries. Touch any line to see its diameter, its length and who runs it.`)),
-        subs(),
+        fuel(),
         h('div.chips.long', { role: 'group', 'aria-label': L('حالة الخط', 'Status of the line') }, life.map((t, i) => h('button', { 'aria-pressed': String(a.look.life[i]), onclick: () => a.toggleLife(i) }, t))),
         h('div.long', null, colorPick(a)),
         keys.length > 0 && h('div.keys', null, keys.map(([t, x]) => h('span', null, h('i', { style: { '--c': rgb(x) } }), t))),
@@ -190,14 +200,14 @@ export class UI {
   }
   /** pressing the open lens again leaves it; the second half of a double click does not */
   private lensAt = 0;
-  private pickLens(l: LensId, t: number) { const a = this.app, again = a.lens === l; if (again && t - this.lensAt < 600) return; this.lensAt = t; a.setLens(again ? 'net' : l); }
+  private pickLens(l: LensId, t: number) { const a = this.app, again = a.lens === l; if (again && t - this.lensAt < 600) return; this.lensAt = t; if (l === 'net') a.setShow({ lines: true }); a.setLens(again ? 'net' : l); }
   private sunNow() {
     const v = +this.sun.value % 24, H = Math.floor(v), M = Math.floor((v - H) * 6) * 10, day = v > 6 && v < 18;
     this.sunT.textContent = `${String(H).padStart(2, '0')}:${String(M).padStart(2, '0')}`;
     this.sun.setAttribute('aria-valuetext', this.sunT.textContent);
     this.sun.style.setProperty('--thumb', day ? (v > 8 && v < 16 ? '#fff3cf' : '#ffc46b') : '#cfd9f2'); this.sun.style.setProperty('--halo', day ? '#ffcf7a' : '#8fa8e055');
   }
-  private dockState() { document.querySelectorAll('#dock [data-l]').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.l === this.app.lens))); }
+  private dockState() { document.querySelectorAll('#dock [data-l]').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.l === this.app.lens && this.app.lined))); }
 
   private tools() {
     const a = this.app, cam = a.scene.cam, b = (n: string, t: string, f: (e: Event) => void, id?: string, cls = '') => h('button', { 'aria-label': t, title: t, onclick: f, id, class: cls || null }, icon(n));
@@ -218,8 +228,8 @@ export class UI {
   private rulerNow() { const a = this.app; document.querySelector('#measure')?.setAttribute('aria-pressed', String(!!a.ruler)); if (a.ruler && a.phone() && (a.sel || a.panel)) a.close(); this.layout(); }
   /** the small window with everything that can be shown or hidden */
   private pop() {
-    const a = this.app, t = packShow(a.show); if (t !== a.lent) { a.lent = ''; keepShow(t === packShow(FULL) ? null : t); }
-    const eye = document.querySelector('#eye'), some = a.kinds.some((v, i) => !v && a.show.kinds[i] !== a.kinds[i]) ? false : t !== packShow({ ...FULL, wells: a.show.wells }); eye?.setAttribute('aria-pressed', String(!!a.pop)); eye?.classList.toggle('some', some);
+    const a = this.app, t = packShow(a.show);
+    const eye = document.querySelector('#eye'), some = a.kinds.some((v, i) => !v && a.show.kinds[i] !== a.kinds[i]) ? false : t !== packShow(START) && t !== packShow({ ...FULL, wells: a.show.wells }); eye?.setAttribute('aria-pressed', String(!!a.pop)); eye?.classList.toggle('some', some);
     let el = document.querySelector<HTMLElement>('#pop'); if (!a.pop) { el?.remove(); return; }
     if (!el) { el = h('section', { id: 'pop', role: 'dialog', 'aria-label': L('ما الذي يظهر على الخريطة', 'What the map shows') }); document.body.append(el); }
     const y = el.lastElementChild?.scrollTop ?? 0; fill(el, h('header', null, h('h2', null, L('ما الذي يظهر على الخريطة', 'What the map shows')), h('button.x', { 'aria-label': L('إغلاق', 'Close'), onclick: () => a.setPop(null) }, icon('close'))), h('div.in', null, showGrid(a), a.lens === 'net' && colorPick(a))); el.lastElementChild!.scrollTop = y;

@@ -2,19 +2,19 @@ import './core/geo';
 import { Scene } from './scene';
 import { Store } from './store';
 import { Atlas } from './atlas';
-import { App, HOME, unpackShow } from './app';
+import { App, HOME } from './app';
 import { L, keptLang, setLang } from './core/lang';
 import { dropBareCopies, progress } from './core/pack';
 import { UI } from './ui/ui';
 import { Intro } from './ui/intro';
-import { keptDark, keptShow } from './ui/panels';
+import { keptDark } from './ui/panels';
 import { $ } from './ui/dom';
 
 const intro = new Intro();
 
 async function boot() {
   const said = /[#&]lang=(ar|en)\b/.exec(location.hash)?.[1] as 'ar' | 'en' | undefined, want = said ?? keptLang();
-  progress.total = want === 'en' ? 2.31e6 : 2.28e6; progress.on = () => intro.progress(0.96 * Math.min(1, progress.done / progress.total));
+  progress.total = want === 'en' ? 2.53e6 : 2.5e6; progress.on = () => intro.progress(0.96 * Math.min(1, progress.done / progress.total));
   if (want === 'en') await setLang('en').catch(() => {});   // without its dictionary the atlas still opens, in Arabic
   let scene: Scene;
   try { scene = new Scene($<HTMLCanvasElement>('#map canvas')); }
@@ -23,9 +23,11 @@ async function boot() {
   const text = 'شبكة Abc 123', fonts = Promise.all(["500 20px 'Reem Kufi Variable'", "600 20px 'Reem Kufi Variable'", "400 14px 'Readex Pro Variable'", "300 14px 'Readex Pro Variable'"].map((f) => document.fonts.load(f, text))).catch(() => {});
   fonts.then(() => $('#intro').classList.add('typed'));
   await dropBareCopies();
+  const dots = Promise.all([store.loadFac(), store.wells()]).catch(() => {});
   await Promise.all([store.boot(), scene.terrain.load(), fonts, scene.terrain.image('day-world')]);
   await atlas.base();
-  const kept = keptShow(), show = kept && unpackShow(kept); if (show) app.setShow(show);
+  // wells and fields are what the atlas opens with
+  await dots; await atlas.sites().catch(() => {}); await app.drill(); app.setShow({});
   const ui = new UI(app);
   app.apply();
   if (keptDark() || /[#&]m=dark(&|$)/.test(location.hash)) app.setDark(true, true);

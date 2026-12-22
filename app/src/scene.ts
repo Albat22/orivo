@@ -7,7 +7,7 @@ import { LineRenderer, type LineSet } from './layers/lines';
 import { PointRenderer, type PointSet } from './layers/points';
 import { Labels } from './layers/labels';
 
-export interface Drawn { kind: 'sym' | 'flame' | 'col' | 'arc'; set: PointSet; alpha: number; goal: number; rate?: number }
+export interface Drawn { kind: 'sym' | 'flame' | 'col' | 'arc'; set: PointSet; alpha: number; goal: number; rate?: number; /** how many times farther than usual it can be seen */ reach?: number }
 
 /** Owns the GL context, the camera, the sun and the frame loop. It knows nothing about pipelines. */
 export class Scene {
@@ -127,7 +127,7 @@ export class Scene {
       o.alpha += (o.goal - o.alpha) * (1 - Math.exp(-dt * (o.goal ? o.rate ?? 6 : 9)));
       if (o.goal === 0 && o.alpha < 0.01) o.alpha = 0;
       if (o.goal && Math.abs(o.goal - o.alpha) < 0.004) o.alpha = o.goal;
-      this.points.draw(o.kind, o.set, o.alpha, cam, this.uniforms, this.dpr);
+      this.points.draw(o.kind, o.set, o.alpha, cam, this.uniforms, this.dpr, o.reach);
     }
     this.labels.draw(cam, dt, now, this.dark);
     gl.bindVertexArray(null);

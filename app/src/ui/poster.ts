@@ -19,7 +19,7 @@ export async function poster(app: App): Promise<Card> {
     x.fillText(t, edge, 150);
     x.font = `350 32px ${R}`; x.fillStyle = '#d9dfd8'; wrap(x, s, W - 128).slice(0, 3).forEach((l, i) => x.fillText(l, edge, 212 + i * 50));
     const T = app.totals(); let X = edge;
-    if (app.lens !== 'flares') [L('نفط', 'Oil'), L('غاز', 'Gas'), L('مكثفات', 'Condensate')].forEach((n, i) => { if (!app.look.subs[i] || !T.sub[i]) return; x.fillStyle = rgb(SUBC[i]); x.fillRect(rtl ? X - 44 : X, H - 140, 44, 8); x.fillStyle = '#f4efe4'; x.font = `400 27px ${R}`; const l = `${n} ${kms(T.sub[i])}`; x.fillText(l, X + on * 58, H - 126); X += on * (58 + x.measureText(l).width + 44); });
+    if (app.lens !== 'flares' && app.lined) [L('نفط', 'Oil'), L('غاز', 'Gas'), L('مكثفات', 'Condensate')].forEach((n, i) => { if (!app.look.subs[i] || !T.sub[i]) return; x.fillStyle = rgb(SUBC[i]); x.fillRect(rtl ? X - 44 : X, H - 140, 44, 8); x.fillStyle = '#f4efe4'; x.font = `400 27px ${R}`; const l = `${n} ${kms(T.sub[i])}`; x.fillText(l, X + on * 58, H - 126); X += on * (58 + x.measureText(l).width + 44); });
     x.font = `600 46px ${K}`; x.fillStyle = '#f4efe4'; x.fillText(L('أوريفو', 'Orivo'), edge, H - 50);
     x.font = `300 19px ${R}`; x.fillStyle = '#a9b8b6'; x.direction = 'ltr'; x.textAlign = rtl ? 'left' : 'right'; x.fillText('© OpenStreetMap contributors · Global Energy Monitor · NASA' + (app.scene.terrain.stream.source.id === 'eox' && !app.look.dark ? ' · EOX' : '') + (app.lens === 'flares' ? ' · World Bank' : ''), W - edge, H - 54);
     const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/png')), url = URL.createObjectURL(blob), file = new File([blob], 'orivo.png', { type: 'image/png' });
@@ -39,7 +39,8 @@ function headline(app: App): [string, string] {
     case 'prod': return [L('من ينتج النفط والغاز', 'Who produces the oil and gas'), L('كل عمود حقل، وارتفاعه بقدر إنتاجه اليومي.', 'Each column is a field, as tall as its daily output.')];
     case 'time': return [L(`الشبكة في ${app.year}`, `The network in ${app.year}`), L(`${num(T.km)} كم من الخطوط معروفة السنة.`, `${num(T.km)} km of lines whose year is known.`)];
     case 'next': return [L('خطوط لم تُفتح بعد', 'Lines still to open'), L(`${num(T.life[1])} كم قيد الإنشاء و${num(T.life[2])} كم مقترحة.`, `${num(T.life[1])} km under construction and ${num(T.life[2])} km proposed.`)];
-    default: return [w ? L(`شبكة ${w}`, `The network of ${w}`) : L('شبكة النفط والغاز', 'The oil and gas network'), L(`${num(T.km)} كم من الخطوط${c ? '' : ` في ${T.countries} دولة`}.`, `${num(T.km)} km of lines${c ? '' : ` in ${T.countries} countries`}.`)];
+    default: if (!app.lined) return [w ? L(`آبار وحقول ${w}`, `Wells and fields of ${w}`) : L('آبار النفط والغاز', 'Oil and gas wells'), L('البرتقالي نفط، والأزرق غاز، والأبيض حقول فيها الاثنان.', 'Amber is oil, blue is gas, white is a field with both.')];
+      return [w ? L(`شبكة ${w}`, `The network of ${w}`) : L('شبكة النفط والغاز', 'The oil and gas network'), L(`${num(T.km)} كم من الخطوط${c ? '' : ` في ${T.countries} دولة`}.`, `${num(T.km)} km of lines${c ? '' : ` in ${T.countries} countries`}.`)];
   }
 }
 function wrap(x: CanvasRenderingContext2D, s: string, w: number) { const o: string[] = []; let l = ''; for (const p of s.split(' ')) { if (x.measureText(l + ' ' + p).width > w && l) { o.push(l); l = p; } else l = l ? l + ' ' + p : p; } if (l) o.push(l); return o; }

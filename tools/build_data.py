@@ -209,8 +209,19 @@ def fprod(x):
             try: s += float(u.get('po') or 0)
             except ValueError: pass
     return s
+def fuel(x):
+    # what a field gives: 1 oil, 2 gas, 3 both. The tracker calls most of them "oil and gas"; where one of the two is under a tenth of the output, the other names the field
+    if x['k'] != 'field': return 0
+    U = [u for g in x.get('g') or [] for u in g.get('units') or []]; num = lambda v: float(v) if v and re.fullmatch(r'[\d.]+', str(v)) else 0.
+    o, g = sum(num(u.get('po')) for u in U), sum(num(u.get('pg')) for u in U) * 35.3147 / 6000   # million barrels a year, and million m³ as the barrels they equal
+    if o + g > 0: return 1 if g < .1 * (o + g) else 2 if o < .1 * (o + g) else 3
+    S = {u.get('fuel') for u in U}
+    if S and S <= {'oil'}: return 1
+    if S and S <= {'gas', 'gas and condensate'}: return 2
+    return {'oil': 1, 'gas': 2}.get(x['s'], 3)
 save('fac', {   # kind '-': nothing to do with oil or gas; it keeps its place, so links to the others go on working
     'k': ''.join('-' if x['o'] in other else str(KIND.index(x['k'])) for x in FA), 's': ''.join(str({'': 3, 'oil': 0, 'gas': 1}[x['s']]) for x in FA),
+    'f': ''.join(str(fuel(x)) for x in FA),
     'st': ''.join(str(FST.get(((x.get('g') or [{}])[0]).get('st', 'operating'), 4)) for x in FA),
     'xy': [round(v, 5) for x in FA for v in x['c']], 'a': [round(x['a'], 1) for x in FA],
     'n': [a or fname(x) for x, a in zip(FA, far)], 'e': {i: e for i, (x, a) in enumerate(zip(FA, far)) if (e := fname(x) if a else fen(x)) and (a or e != fname(x))},

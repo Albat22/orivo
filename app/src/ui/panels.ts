@@ -88,8 +88,6 @@ function about(app: App): Card {
 export const savedList = (): { t: string; h: string }[] => { try { return JSON.parse(localStorage.getItem('orivo.saved') ?? '[]'); } catch { return []; } };
 export const setSaved = (l: { t: string; h: string }[]) => { try { localStorage.setItem('orivo.saved', JSON.stringify(l.slice(0, 60))); return true; } catch { return false; } };
 /** which things are on the map */
-export const keepShow = (t: string | null) => { try { t ? localStorage.setItem('orivo.show', t) : localStorage.removeItem('orivo.show'); } catch { /* the same */ } };
-export const keptShow = () => { try { return localStorage.getItem('orivo.show'); } catch { return null; } };
 export const keepDark = (on: boolean) => { try { on ? localStorage.setItem('orivo.dark', '1') : localStorage.removeItem('orivo.dark'); } catch { /* private window: the choice lasts for this visit */ } };
 export const keptDark = () => { try { return localStorage.getItem('orivo.dark') === '1'; } catch { return false; } };
 function saved(app: App): Card {
