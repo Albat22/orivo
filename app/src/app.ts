@@ -17,11 +17,11 @@ export const HOME: View = { lon: 46.6, lat: 31.6, range: 2350, tilt: 0.62, headi
 export interface Saved { t: string; h: string }
 /** what is on the map besides the lines: every kind of site by itself, wells, names, borders */
 export interface Show { kinds: boolean[]; wells: boolean; names: boolean; edges: boolean; lines: boolean }
-export const FULL: Show = { kinds: FKIND.map(() => true), wells: false, names: true, edges: true, lines: true }, BARE: Show = { kinds: FKIND.map(() => false), wells: false, names: false, edges: true, lines: true },
-  /** what the atlas opens with: the wells and fields of oil and gas and the names of places, nothing else */
-  START: Show = { kinds: FKIND.map((k) => k === 'field'), wells: true, names: true, edges: true, lines: false };
-export const packShow = (s: Show) => [...s.kinds, s.wells, s.names, s.edges].map(Number).join('') + (s.lines ? '' : '0');   // links from before the lines could be hidden have 13 signs
-export const unpackShow = (t: string | null): Show | null => { if (!t || !/^[01]{13}0?$/.test(t)) return null; const b = [...t].map((x) => x === '1'); return { kinds: b.slice(0, 10), wells: b[10], names: b[11], edges: b[12], lines: b.length < 14 }; };
+export const FULL: Show = { kinds: FKIND.map(() => true), wells: false, names: true, edges: true, lines: true }, BARE: Show = { kinds: FKIND.map(() => false), wells: false, names: false, edges: true, lines: true };
+/** what the atlas opens with: the pipelines and the names of places, nothing else */
+export const START: Show = { ...FULL, kinds: BARE.kinds };
+export const packShow = (s: Show) => [...s.kinds, s.wells, s.names, s.edges].map(Number).join('') + (s.lines ? '' : 'x');   // links from before the lines could be hidden have 13 signs
+export const unpackShow = (t: string | null): Show | null => { if (!t || !/^[01]{13}x?$/.test(t)) return null; const b = [...t].map((x) => x === '1'); return { kinds: b.slice(0, 10), wells: b[10], names: b[11], edges: b[12], lines: b.length < 14 }; };
 /** these lenses have a subject of their own: sites step aside in them, and those asked for there are asked for only there */
 const QUIET = ['flares', 'prod', 'exports'];
 const same = (a: View, b: View) => distKm(a.lon, a.lat, b.lon, b.lat) < b.range * 0.03 && Math.abs(Math.log(a.range / b.range)) < 0.05 && Math.abs(a.tilt - b.tilt) < 0.05 && Math.abs(Math.sin((a.heading - b.heading) / 2)) < 0.03;
@@ -30,7 +30,7 @@ const same = (a: View, b: View) => distKm(a.lon, a.lat, b.lon, b.lat) < b.range 
 export class App {
   lens: LensId = 'net'; sel: Sel | null = null; panel: string | null = null; country: string | null = null;
   secs = new Set<string>(); show: Show = { ...START }; private extra = BARE.kinds; private extraWells = false; flareYear = 10; year = 2026; playing = false; flight: Flight | null = null;
-  look: Look = { lines: false, subs: [true, true, true], life: [true, true, true, false, false], colorBy: 'sub', country: null, only: null, dim: 1, year: null, future: false, hot: -1, dark: false };
+  look: Look = { lines: true, subs: [true, true, true], life: [true, true, true, false, false], colorBy: 'sub', country: null, only: null, dim: 1, year: null, future: false, hot: -1, dark: false };
   private subs: ((what: string) => void)[] = []; private userHour: number | null = null; private restyleAt = 0;
   /** moves the app made by itself: where each began and where it goes. Leaving a lens, or closing a card on the way to it, undoes them */
   private trip: { from: View; to: View } | null = null; private lensTrip: { from: View; to: View } | null = null;
@@ -190,7 +190,9 @@ export class App {
   home() { this.close(); if (this.lens !== 'net') this.setLens('net', false); if (this.country) this.setCountry(null); this.scene.cam.flyTo({ ...HOME, range: HOME.range * (this.phone() ? 1.35 : 1) }); }
   setHour(h: number) { this.userHour = null; this.scene.setHour(h); }
   setFlareYear(i: number) { this.flareYear = i; if (this.lens === 'flares') this.atlas.setFlames(true, i); this.emit('lens'); }
-  toggleSub(i: number) { const s = this.look.subs; s[i] = !s[i]; if (!s.some(Boolean)) s.fill(true); this.apply(); if (this.lens === 'prod') { this.atlas.setColumns(true, s); this.notes(); } this.emit('lens'); }
+  toggleSub(i: number) { const s = this.look.subs; s[i] = !s[i]; this.apply(); if (this.lens === 'prod') { this.atlas.setColumns(true, s); this.notes(); } this.emit('lens'); }
+  /** the two switches in front: condensate is a liquid and goes with the oil */
+  toggleFuel(gas: boolean) { const s = this.look.subs, on = !s[+gas]; s[+gas] = on; if (!gas) s[2] = on; this.apply(); this.emit('lens'); }
   toggleLife(i: number) { this.look.life[i] = !this.look.life[i]; this.apply(); this.emit('lens'); }
   setYear(y: number) { this.year = y; const now = performance.now(); if (now - this.restyleAt > 60 || !this.playing) { this.restyleAt = now; this.apply(); } this.emit('year'); }
   toggleSec(k: string) { const on = !this.secs.has(k); on ? this.secs.add(k) : this.secs.delete(k); this.atlas.setSection(k, on).catch(() => { this.secs.delete(k); this.emit('panel'); this.emit('fail'); }); this.emit('panel'); }
@@ -276,6 +278,7 @@ export class App {
     const view = { lon: v[0], lat: v[1], range: v[2], tilt: v[3], heading: v[4] }, l = LENSES.find((x) => x.id === q.get('l'))?.id ?? 'net';
     if (again && (l === 'prod' || l === 'exports')) { q.delete('s'); q.delete('p'); this.scene.cam.set(l === 'prod' ? { ...view, tilt: Math.min(view.tilt, HOME.tilt) } : HOME); }
     else { this.scene.cam.set(view); if (l !== this.lens) this.setLens(l, false); }
+    if (q.get('f') === '10000000001110') { q.set('f', packShow(START)); q.delete('n'); }   // for a day the atlas opened with wells, and left that in addresses
     const f = unpackShow(q.get('f')) ?? FULL; if (packShow(f) !== packShow(this.show)) this.setShow(f);
     const n = q.get('n') ?? '111'; if (/^[01]{3}$/.test(n) && n !== this.look.subs.map(Number).join('')) { this.look.subs = [...n].map((x) => x === '1'); this.apply(); this.emit('lens'); }
     const by = q.get('b') ?? 'sub'; if (by !== this.look.colorBy && ['sub', 'dia', 'life', 'qual', 'year', 'each'].includes(by)) this.setColor(by as ColorBy);

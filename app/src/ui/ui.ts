@@ -121,16 +121,12 @@ export class UI {
     const scope = c && a.lens !== 'exports' && h('button.scope', { onclick: () => a.setCountry(null), 'aria-label': L(`إلغاء تحديد ${cn}`, `Leave ${cn}`) }, cn, icon('close', 14));
     const out = a.lens !== 'net' && h('button.out', { onclick: () => a.setLens('net') }, icon('back', 15), L('الشبكة', 'Network'));
     const SUB = [L('نفط', 'Oil'), L('غاز', 'Gas'), L('مكثفات', 'Condensate')];
-    const subs = () => h('div.legend', null, SUB.map((n, i) => h('button', { 'aria-pressed': String(a.look.subs[i]), onclick: () => a.toggleSub(i), title: a.look.subs[i] ? L(`أخفِ خطوط ${n}`, `Hide ${n.toLowerCase()} lines`) : L(`أظهر خطوط ${n}`, `Show ${n.toLowerCase()} lines`) }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, `${big(T.sub[i])} ${L('كم', 'km')}`))));
+    const subs = () => h(a.lens === 'net' && by !== 'sub' ? 'div.legend.plain' : 'div.legend', null, SUB.map((n, i) => h('button', { 'aria-pressed': String(a.look.subs[i]), onclick: () => a.toggleSub(i), title: a.look.subs[i] ? L(`أخفِ خطوط ${n}`, `Hide ${n.toLowerCase()} lines`) : L(`أظهر خطوط ${n}`, `Show ${n.toLowerCase()} lines`) }, h('i', { style: { '--c': rgb(SUBC[i]) } }), h('span', null, n), h('em', null, `${big(T.sub[i])} ${L('كم', 'km')}`))));
     const top = (rows: { t: string; v: number; s: string; go?: () => void; c?: string }[]) => { const m = Math.max(...rows.map((r) => r.v), 1e-9); return h('div.rank.long', null, rows.map((r) => h('button', { onclick: r.go }, h('span', null, h('bdi', null, r.t)), h('em', null, r.s), h('i', { style: { '--v': `${(r.v / m) * 100}%`, '--c': r.c ?? '' } })))); };
-    // the switches for oil, gas and the pipelines themselves, large and in front
-    const N = a.atlas.fieldN, W = a.atlas.wellN, site = (i: number) => (c ? '' : [h('span', null, L(`${num(W[i])} بئر`, `${num(W[i])} wells`)), ' ', h('span', null, L(`${num(N[i] + N[2])} حقل`, `${num(N[i] + N[2])} fields`))]), far = (i: number) => `${big(T.sub[i])} ${L('كم', 'km')}`;
-    const press = (on: boolean, t: string, s: Kid, col: string, f: () => void, k: string) => h('button', { 'aria-pressed': String(on), 'data-k': k, style: { '--c': col }, onclick: f, title: on ? L(`أخفِ ${t}`, `Hide ${t.toLowerCase()}`) : L(`أظهر ${t}`, `Show ${t.toLowerCase()}`) }, h('i'), h('span', null, t, s && h('small', null, s)), icon(on ? 'eye' : 'off', 18));
-    const fuel = () => h('div.fuel', { role: 'group', 'aria-label': L('أظهر أو أخفِ', 'Show or hide') }, SUB.map((n, i) => (i < 2 || a.lined) && press(a.look.subs[i], L('ال' + n, n), a.lined ? far(i) : site(i), by === 'sub' || !a.lined ? rgb(SUBC[i]) : 'var(--dim)', () => a.toggleSub(i), ['oil', 'gas', 'con'][i])), press(a.show.lines, L('الأنابيب', 'Pipelines'), a.lined ? '' : L('اضغط لإظهارها', 'Press to show them'), 'var(--gyp)', () => a.setShow({ lines: !a.show.lines }), 'lines'));
     let k: Kid[] = [];
     if (a.lens === 'net' && !a.lined) {
       k = [
-        h('h1', null, c ? L(`آبار وحقول ${cn}`, `Wells and fields of ${cn}`) : L('آبار النفط والغاز', 'Oil and gas wells')), fuel(),
+        h('h1', null, c ? L(`آبار وحقول ${cn}`, `Wells and fields of ${cn}`) : L('آبار النفط والغاز', 'Oil and gas wells')),
         h('p.fine.key', null, h('i'), L('حقل فيه نفط وغاز معًا', 'A field with both oil and gas')),
         h('p.fine.long', null, L('الآبار المفردة معروفة للشرق الأوسط وجواره فقط، والحقول للعالم كله. القوائم ناقصة بطبيعتها.', 'Single wells are known for the Middle East and its neighbours only, fields for the whole world. The lists are incomplete by nature.')),
       ];
@@ -141,7 +137,7 @@ export class UI {
       k = [
         h('h1', null, c ? L(`شبكة ${cn}`, `The network of ${cn}`) : L('شبكة النفط والغاز', 'The oil and gas network')),
         h('p.say', null, h('b', null, `${big(T.km)} ${L('كم', 'km')}`), c ? L(' من الخطوط. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.', ' of lines. Touch any line to see its diameter, its length and who runs it.') : L(` من الخطوط في ${T.countries} دولة. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.`, ` of lines in ${T.countries} countries. Touch any line to see its diameter, its length and who runs it.`)),
-        fuel(),
+        subs(),
         h('div.chips.long', { role: 'group', 'aria-label': L('حالة الخط', 'Status of the line') }, life.map((t, i) => h('button', { 'aria-pressed': String(a.look.life[i]), onclick: () => a.toggleLife(i) }, t))),
         h('div.long', null, colorPick(a)),
         keys.length > 0 && h('div.keys', null, keys.map(([t, x]) => h('span', null, h('i', { style: { '--c': rgb(x) } }), t))),
@@ -176,7 +172,13 @@ export class UI {
     fill(el, out, scope, k, h('button.more', { onclick: () => a.open('lens') }, L('تفاصيل وخيارات', 'Details and options')));
     el.scrollTop = el.dataset.l === a.lens ? y : 0; el.dataset.l = a.lens;
     if (a.lens === 'time') this.yearNow();
-    this.layout();
+    this.fuel(); this.layout();
+  }
+  /** oil and gas, each a small switch at the foot of the map where the thumb is */
+  private fuel() {
+    let el = document.querySelector<HTMLElement>('#fuel'); if (this.app.lens !== 'net') { el?.remove(); return; }
+    if (!el) $('#dock').before((el = h('div', { id: 'fuel', role: 'group' }))); el.setAttribute('aria-label', L('أظهر أو أخفِ', 'Show or hide'));
+    fill(el, [L('نفط', 'Oil'), L('غاز', 'Gas')].map((t, i) => { const on = this.app.look.subs[i], s = on ? L(`أخفِ ال${t}`, `Hide ${t.toLowerCase()}`) : L(`أظهر ال${t}`, `Show ${t.toLowerCase()}`); return h('button', { 'data-k': ['oil', 'gas'][i], 'aria-pressed': String(on), title: s, style: { '--c': rgb(SUBC[i]) }, onclick: () => this.app.toggleFuel(!!i) }, h('i'), t); }));
   }
   /** the share of the lines on show whose diameter is published */
   private sized() { const a = this.app, P = a.store.pipes, c = a.country; let n = 0, all = 0; for (let i = 0; i < P.km.length; i++) if (a.look.subs[+P.s[i]] && a.look.life[+P.l[i]]) { const v = c ? a.store.kmIn(i, c) : P.km[i]; all += v; if (P.din[i] || P.dmm[i]) n += v; } return Math.round((n / (all || 1)) * 100); }
@@ -276,7 +278,7 @@ export class UI {
     const a = this.app, cam = a.scene.cam, dark = a.look.dark, it = (p: string, i: string, t: string, s: string, f?: () => void) => h('button', { onclick: f ? () => { a.close(); f(); } : () => a.open(p) }, icon(i), h('span', null, t, h('small', null, s)), h('em')), part = (t: string, ...k: Kid[]) => [h('h3', null, t), h('div.list', null, k)];
     return { kind: L('القائمة', 'Menu'), title: L('استكشف', 'Explore'), body: [
       h('div.list', null, it('iraq', 'iraq', L('ملف العراق', 'Iraq file'), L('الاحتياطي والحقول وخطوط التصدير', 'Reserves, fields and export lines')), it('work', 'pipe', L('شركات الأنابيب في العراق', 'Pipeline companies in Iraq'), L('من صنعها ومدّها ويصونها', 'Who made, laid and maintains them')), it('lines', 'rows', L('قائمة الخطوط', 'List of lines'), L('الأطول والأعرض والأحدث، وجدول للتنزيل', 'Longest, widest, newest, and a table to download')), it('companies', 'building', L('الشركات', 'Companies'), L('من يملك ويشغّل', 'Who owns and runs what')), it('compare', 'compare', L('مقارنة', 'Compare'), L('بلدان وجهًا لوجه', 'Two countries, face to face'))),
-      part(L('الخريطة', 'The map'), it('', 'eye', L('إظهار وإخفاء', 'Show and hide'), L('المصافي والحقول والآبار والأسماء', 'Refineries, fields, wells, names'), () => a.setPop('show')), it('', 'dark', dark ? L('خريطة الأرض', 'Map of the earth') : L('خريطة سوداء', 'Black map'), dark ? L('التضاريس وضوء الشمس', 'Terrain and sunlight') : L('الخطوط أوضح، وبيانات أقل', 'Clearer lines, less data'), () => this.dark(!dark)), it('layers', 'layers', L('الطبقات', 'Layers'), L('كهرباء ومياه وموانئ وطرق', 'Power, water, ports and roads')), it('', 'tilt', L('إمالة المشهد', 'Tilt the view'), L('من فوق أو من جانب', 'From above or from the side'), () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), document.fullscreenEnabled && it('', 'full', L('ملء الشاشة', 'Full screen'), L('الخريطة وحدها', 'Nothing but the map'), () => this.full())),
+      part(L('الخريطة', 'The map'), it('', 'eye', L('إظهار وإخفاء', 'Show and hide'), L('المصافي والحقول والآبار والأسماء', 'Refineries, fields, wells, names'), () => a.setPop('show')), it('', 'dark', dark ? L('خريطة الأرض', 'Map of the earth') : L('خريطة سوداء', 'Black map'), dark ? L('التضاريس وضوء الشمس', 'Terrain and sunlight') : L('الخطوط أوضح، وبيانات أقل', 'Clearer lines, less data'), () => this.dark(!dark)), it('lens', 'net', L('حالة الخطوط وألوانها', 'Status and colours of the lines'), L('عامل ومقترح ومتوقف، ولوّن حسب القطر', 'Working, planned, idle; colour by diameter')), it('layers', 'layers', L('الطبقات', 'Layers'), L('كهرباء ومياه وموانئ وطرق', 'Power, water, ports and roads')), it('', 'tilt', L('إمالة المشهد', 'Tilt the view'), L('من فوق أو من جانب', 'From above or from the side'), () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), document.fullscreenEnabled && it('', 'full', L('ملء الشاشة', 'Full screen'), L('الخريطة وحدها', 'Nothing but the map'), () => this.full())),
       part(L('أدوات', 'Tools'), it('', 'ruler', L('قِس المسافة', 'Measure a distance'), L('بين أي نقطتين أو أكثر', 'Between any two points or more'), () => a.measure([])), it('', 'me', L('موقعي', 'Where I am'), L('وأقرب أنبوب إليك', 'And the pipeline nearest to you'), () => this.me()), it('', 'tour', L('جولة سريعة', 'Quick tour'), L('ست محطات في دقيقة', 'Six stops in a minute'), () => this.tour()), it('poster', 'poster', L('ملصق', 'Poster'), L('صورة جاهزة للنشر', 'A picture ready to post')), it('saved', 'save', L('محفوظاتك', 'Your saved places'), L('على هذا الجهاز فقط', 'On this device only')), it('', 'globe', L('English', 'العربية'), L('The whole atlas in English', 'الأطلس كله بالعربية'), () => this.speak(L('en', 'ar') as Lang)), it('about', 'info', L('الأرقام والمصادر', 'Figures and sources'), L('من أين جاءت البيانات', 'Where the data comes from')))] };
   }
   /** the parts of the lens column that do not fit above the map on a phone */
@@ -358,6 +360,6 @@ export class UI {
     const a = this.app, cam = a.scene.cam, ph = a.phone(), side = a.side(), sheet = $('#sheet'), open = !sheet.hidden, W = innerWidth, H = innerHeight, to = lang === 'ar' ? 1 : -1;
     if (ph && !side) cam.offsetGoal = [0, open ? Math.min(0.55, sheet.offsetHeight / H * 0.95) : -0.06]; else cam.offsetGoal = [(open ? -a.sheetW() / W : a.tour ? 0 : -0.13) * to, a.tour ? 0.08 : 0.03];
     const r = (q: string) => { const e = document.querySelector(q); if (!e) return []; const b = e.getBoundingClientRect(); return b.width && getComputedStyle(e).visibility !== 'hidden' ? [[b.left, b.top, b.right, b.bottom]] : []; };
-    a.scene.labels.blocked = [...r('#lens'), ...r('#dock'), ...r('#tools'), ...r('.story'), ...r('#ruler'), ...r('.find'), ...r('#credit'), ...(open ? r('#sheet') : []), [0, 0, W, ph ? 58 : 66]];
+    a.scene.labels.blocked = [...r('#lens'), ...r('#dock'), ...r('#fuel'), ...r('#tools'), ...r('.story'), ...r('#ruler'), ...r('.find'), ...r('#credit'), ...(open ? r('#sheet') : []), [0, 0, W, ph ? 58 : 66]];
   }
 }

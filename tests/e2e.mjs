@@ -37,18 +37,15 @@ const parts = {
     const two = await open(BASRA, { ctx }); assert.equal(await two.js(() => document.querySelector('#count')), null); assert.deepEqual([...bad, ...two.bad], []);
   },
   async start() {
-    // a visitor meets the wells and the names of places and nothing else; oil, gas and the pipelines each have a switch in front
-    const { p, bad, js, until } = await open('', { reducedMotion: 'reduce' }); await until(() => ORIVO.ready);
-    const see = () => js(() => { const { atlas: a, store: s } = ORIVO, on = (d) => d.goal > 0; let lines = 0; for (let i = 0; i < s.pipes.km.length; i++) lines += +a.coarse.isShown(i); return { lines: lines > 0, fields: [0, 10, 11].map((k) => on(a.fac[k])), wells: a.wells.map(on), rest: a.fac.slice(1, 10).some(on), names: s.geo.places.length > 0 && a.sc.labels.sources.world.length > 0 }; }), T = [true, true, true];
-    const first = { lines: false, fields: T, wells: T, rest: false, names: true }, key = (k) => p.click(`#lens .fuel [data-k=${k}]`); assert.deepEqual(await see(), first);
-    await key('gas'); assert.deepEqual(await see(), { ...first, fields: [true, false, true], wells: [true, false, true] }, 'gas goes, a field with both stays'); await until(() => /&n=101/.test(location.hash));
-    const hash = await js(() => location.hash); await key('oil'); const none = await see(); assert.deepEqual([none.fields, none.wells], [[false, false, false], [false, false, false]]);
-    await key('gas'); assert.deepEqual((await see()).fields, [false, true, true]); await key('oil'); await key('lines'); assert.deepEqual(await see(), { ...first, lines: true }); await key('lines'); assert.deepEqual(await see(), first);
-    await p.click('#dock [data-l=net]'); assert.equal((await see()).lines, true, 'the network button brings the pipelines'); await key('lines');
-    await p.click('#dock [data-l=time]'); await until(() => ORIVO.app.lens === 'time'); assert.equal((await see()).lines, true, 'a lens about pipelines shows them'); await js(() => ORIVO.app.back()); assert.deepEqual(await see(), first);
-    await js(() => ORIVO.app.select({ t: 'pipe', i: 406 })); assert.deepEqual(await js(() => [ORIVO.atlas.coarse.isShown(406), ORIVO.atlas.coarse.isShown(405)]), [true, false], 'a line that was asked for shows alone');
-    const two = await open(hash); assert.deepEqual(await see.call(null) && await two.js(() => [ORIVO.app.look.subs, ORIVO.app.show.lines]), [[true, false, true], false], 'a link keeps the switches');
-    const again = await open('', { reducedMotion: 'reduce' }); assert.equal(await again.js(() => ORIVO.app.look.lines), false); assert.deepEqual([...bad, ...two.bad, ...again.bad], []);
+    // a visitor meets the pipelines and the names of places and nothing else; oil and gas each have a small switch at the foot
+    const { p, bad, js, until } = await open('', { reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await until(() => ORIVO.ready);
+    const see = () => js(() => { const { atlas: a, store: s } = ORIVO, n = [0, 0, 0]; for (let i = 0; i < s.pipes.km.length; i++) n[s.pipes.s[i]] += +a.coarse.isShown(i); return [n.map((v) => v > 0), a.fac.some((d) => d.goal > 0) || !!a.wells?.some((d) => d.goal > 0), a.sc.labels.sources.world.length > 0]; }), key = (k) => p.click(`#fuel [data-k=${k}]`);
+    assert.deepEqual(await see(), [[true, true, true], false, true]); assert.ok(await js(() => document.querySelector('#fuel').getBoundingClientRect().top > innerHeight * 0.7 && !document.querySelector('#lens').offsetHeight), 'the switches are at the foot and nothing lies over the top of the map');
+    await key('gas'); assert.deepEqual((await see())[0], [true, false, true]); await until(() => /&n=101/.test(location.hash)); const hash = await js(() => location.hash);
+    await key('oil'); assert.deepEqual((await see())[0], [false, false, false]); await key('gas'); assert.deepEqual((await see())[0], [false, true, false]); await key('oil'); assert.deepEqual((await see())[0], [true, true, true]);
+    const two = await open(hash); assert.deepEqual(await two.js(() => [ORIVO.app.look.subs, ORIVO.app.kinds.some(Boolean)]), [[true, false, true], false], 'a link keeps the switches');
+    const old = await open('#v=46.600,31.600,2350,0.62,0.00&f=10000000001110&n=001'); assert.deepEqual(await old.js(() => [ORIVO.app.look.subs.every(Boolean), ORIVO.app.look.lines, ORIVO.app.kinds.some(Boolean)]), [true, true, false], 'an address left by the version with wells opens the new start');
+    assert.deepEqual([...bad, ...two.bad, ...old.bad], []);
   },
   async show() {
     // what the map shows: the refineries go, everything but the lines goes, and the choice stays
@@ -122,7 +119,7 @@ const parts = {
     for (const l of ['المشاعل', 'الصادرات', 'الإنتاج', 'الزمن', 'القادم']) { await p.click(`#dock button:has-text("${l}")`); await until((n) => !n.includes(document.querySelector('#lens h1').textContent), [...seen]); seen.add(await p.textContent('#lens h1')); }
     assert.equal(seen.size, 6);
     await p.click('#dock button:has-text("الشبكة")');
-    const km = await p.textContent('#lens .say b'); await p.click('#lens .fuel button:first-child'); assert.notEqual(await p.textContent('#lens .say b'), km, 'the total follows the filters');
+    const km = await p.textContent('#lens .say b'); await p.click('#lens .legend button:first-child'); assert.notEqual(await p.textContent('#lens .say b'), km, 'the total follows the filters');
     assert.deepEqual(bad, []);
   },
   async panels() {

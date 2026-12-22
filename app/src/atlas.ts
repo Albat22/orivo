@@ -188,13 +188,10 @@ export class Atlas {
     this.wells?.forEach((w, k) => (w.goal = +(this.wellsOn && this.subs[k])));
   }
   private kindsOn = FKIND.map(() => true);
-  private wellAt: ArrayLike<number> = [];
-  /** every well and every field of oil or gas */
-  eachSource(f: (lon: number, lat: number) => void) { const w = this.wellAt, F = this.st.fac; for (let i = 0; i < w.length; i += 2) f(w[i], w[i + 1]); if (F) for (let i = 0; i < F.k.length; i++) if (F.k[i] === '0') f(F.xy[i * 2], F.xy[i * 2 + 1]); }
   async setWells(on: boolean) {
     this.wellsOn = on; this.forget('wells');
     if (!this.wells && on) {
-      const w = await this.latest('wells', this.st.wells()); if (!w) return; this.wellAt = w.xy;
+      const w = await this.latest('wells', this.st.wells()); if (!w) return;
       this.wells = [SUBC[0], SUBC[1], BOTH].map((col, s) => {
         const d: number[] = [], c: number[] = []; for (let i = 0; i < w.n; i++) if (Math.min(w.s[i], 2) === s) { d.push(w.xy[i * 2], w.xy[i * 2 + 1], 8, 0, 420, 0); c.push(...col, 235); }
         this.wellN[s] = d.length / 6; return this.add('sym', this.sc.points.symbols(new Float32Array(d), new Uint8Array(c)), 0);

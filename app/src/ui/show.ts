@@ -1,4 +1,4 @@
-import { BARE, FULL, START, packShow, type App } from '../app';
+import { BARE, FULL, packShow, type App } from '../app';
 import { FACC } from '../atlas';
 import { L } from '../core/lang';
 import { ICONS } from '../layers/points';
@@ -14,7 +14,7 @@ export function showGrid(app: App): HTMLElement {
   const s = app.show, kinds = app.kinds, n = app.atlas.facN, on = (v: boolean) => ({ 'aria-pressed': String(v) }), all = { ...FULL, wells: true }, now = packShow({ ...s, kinds, wells: app.wells });
   const more = (i: string, t: string, v: boolean, f: () => void, note = '') => h('button', { ...on(v), onclick: f }, icon(i, 21), h('span', null, t, note && h('small', null, note)), icon(v ? 'eye' : 'off', 16));
   return h('div.show', null,
-    h('div.chips', null, h('button', { ...on(now === packShow(all)), onclick: () => app.setShow(all) }, L('أظهر الكل', 'Show everything')), h('button', { ...on(now === packShow(BARE)), onclick: () => app.setShow(BARE) }, L('الخطوط فقط', 'Lines only')), h('button', { ...on(now === packShow(START)), onclick: () => app.setShow(START) }, L('الآبار فقط', 'Wells only'))),
+    h('div.chips', null, h('button', { ...on(now === packShow(all)), onclick: () => app.setShow(all) }, L('أظهر الكل', 'Show everything')), h('button', { ...on(now === packShow(BARE)), onclick: () => app.setShow(BARE) }, L('الخطوط فقط', 'Lines only'))),
     h('div.kinds', { role: 'group', 'aria-label': L('المنشآت', 'Sites') }, FKIND.map((k, i) => h('button', { ...on(kinds[i]), onclick: () => app.toggleKind(i) }, sign(k), h('span', null, kindsOf(i), n[i] ? h('small', null, num(n[i])) : null), icon(kinds[i] ? 'eye' : 'off', 16)))),
     h('div.kinds', { role: 'group', 'aria-label': L('غيرها', 'Other things') },
       more('pipe', L('الأنابيب', 'Pipelines'), s.lines, () => app.setShow({ lines: !s.lines })), more('wells', L('الآبار', 'Wells'), app.wells, () => app.setShow({ wells: !app.wells })), more('word', L('الأسماء', 'Names'), s.names, () => app.setShow({ names: !s.names })), more('edge', L('الحدود', 'Borders'), s.edges, () => app.setShow({ edges: !s.edges }))));
