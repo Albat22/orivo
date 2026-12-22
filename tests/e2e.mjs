@@ -7,12 +7,12 @@ const { chromium } = await import('playwright').catch(() => createRequire('/')('
 const srv = await serve(), base = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const BASRA = '#v=47.6,30.6,2350,0.60,0.00', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function open(hash = BASRA, opt = {}) {
+async function open(hash = BASRA, { base: at = base, ...opt } = {}) {
   const ctx = opt.ctx ?? await browser.newContext({ viewport: { width: 1000, height: 640 }, ...opt }), p = await ctx.newPage(), bad = [];
   p.on('pageerror', (e) => bad.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text())) bad.push(m.text()); });
-  p.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
-  await p.goto(base + hash); await p.waitForFunction(() => window.ORIVO && !document.body.classList.contains('booting'), null, { timeout: 40000 });
+  p.on('response', (r) => { if (r.url().startsWith(at) && r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
+  await p.goto(at + hash); await p.waitForFunction(() => window.ORIVO && !document.body.classList.contains('booting'), null, { timeout: 40000 });
   await p.evaluate(() => { ORIVO.scene.quality = 0.5; ORIVO.scene.resize(); });
   return { p, ctx, bad, js: (f, a) => p.evaluate(f, a), until: (f, a, timeout = 25000) => p.waitForFunction(f, a, { timeout }) };
 }
@@ -84,7 +84,7 @@ const parts = {
   async leave() {
     // production, once left, stays left: every way in which it used to come back by itself
     const START = '#v=47.600,30.600,900,0.60,0.00', slow = await browser.newContext({ viewport: { width: 1000, height: 640 }, serviceWorkers: 'block' });
-    await slow.route('**/data/prod.z', async (r) => { await new Promise((w) => setTimeout(w, 2500)); await r.continue(); });
+    await slow.route('**/data/prod.z*', async (r) => { await new Promise((w) => setTimeout(w, 2500)); await r.continue(); });
     const { p, ctx, bad, js, until } = await open(START, { ctx: slow }), at = () => js(() => { const { app, atlas, scene } = ORIVO, c = scene.cam; return [app.lens, atlas.cols?.goal ?? 0, !!app.sel, +c.lon.toFixed(1), Math.round(c.range), +c.tilt.toFixed(2)]; });
     const rest = () => until(() => !ORIVO.scene.cam.goal), press = (l) => p.click(`#dock [data-l=${l}]`), first = ['net', 0, false, 47.6, 900, 0.6];
     await press('prod'); await press('net'); await sleep(3200); await rest(); assert.deepEqual(await at(), first, 'left before the data came: the columns do not rise later');
@@ -179,6 +179,20 @@ const parts = {
     await ctx.setOffline(true); await p.reload(); await until(() => window.ORIVO && !document.body.classList.contains('booting'));
     await p.evaluate(() => ORIVO.app.open('work')); await until(() => document.querySelectorAll('.tabs button').length === 4);
     assert.deepEqual(bad, []);
+  },
+  async upgrade() {
+    // a returning visitor still has the worker and the stored data of the first release: the new page must not read them, and the new worker clears them away
+    const instead = { '/sw.js': `self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+      self.addEventListener('fetch', (e) => e.respondWith(caches.open('orivo-first').then((c) => c.match(e.request, { ignoreSearch: true })).then((hit) => hit ?? fetch(e.request))));` };
+    const s = await serve(0, instead), at = `http://localhost:${s.address().port}/`, ctx = await browser.newContext({ viewport: { width: 500, height: 360 }, reducedMotion: 'reduce' }), was = await ctx.newPage();
+    await was.goto(at + 'icons/icon-192.png');
+    await was.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; const c = await caches.open('orivo-first');
+      for (const f of ['pipes', 'geo', 'content', 'net0', 'net1', 'pipes-more', 'work']) await c.put(`/data/${f}.z`, new Response('an earlier release'));
+    });
+    delete instead['/sw.js']; await was.reload(); assert.ok(await was.evaluate(() => !!navigator.serviceWorker.controller), 'the first worker is in charge'); await was.close();
+    const { bad, until, js } = await open(BASRA, { ctx, base: at }); await until(() => ORIVO.ready); await js(() => ORIVO.store.more());
+    await until(async () => { const k = await caches.keys(); return k.length === 1 && k[0] !== 'orivo-first'; }); assert.deepEqual(bad, []); s.close();
   },
 };
 let fail = 0;

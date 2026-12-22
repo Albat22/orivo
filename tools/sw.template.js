@@ -9,10 +9,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     if (r.mode === 'navigate') {          // the page itself: network first, so a new release shows at once
-      try { const n = await fetch(r); if (n.ok) c.put('./', n.clone()); return n; } catch { return (await c.match('./')) ?? Response.error(); }
+      try { const n = await fetch(r.url, { cache: 'no-cache' }); if (n.ok) c.put('./', n.clone()); return n; } catch { return (await c.match('./')) ?? Response.error(); }
     }
-    const hit = await c.match(r, { ignoreSearch: true });
-    if (hit) return hit;                   // files never change within one cache version
+    const hit = await c.match(r);          // the whole address counts: a data file carries the hash of its content in ?v=
+    if (hit) return hit;
     const n = await fetch(r);
     if (n.ok) c.put(r, n.clone());
     return n;

@@ -1,6 +1,6 @@
 import { Program, buffer, texture, vao, type GL } from '../core/gl';
 import { D2R, R, clamp, dot, frame, lerp, mercLat, mercX, mercY, smooth, toEcef, type V3 } from '../core/geo';
-import { loadPack } from '../core/pack';
+import { dataUrl, loadPack } from '../core/pack';
 import type { Camera } from './camera';
 import { ATMO, COMMON, GEO, HEIGHT } from './glsl';
 import { NEAR, Streamer, TileCache } from './tiles';
@@ -183,7 +183,7 @@ export class Terrain {
     if (name in this.img) return;
     this.img[name] = null;
     try {
-      const b = await createImageBitmap(await (await fetch(`data/${name}.webp`)).blob(), this.small && name.endsWith('gulf') ? { resizeWidth: 2400, resizeQuality: 'high' } : {});
+      const b = await createImageBitmap(await (await fetch(dataUrl(name + '.webp'))).blob(), this.small && name.endsWith('gulf') ? { resizeWidth: 2400, resizeQuality: 'high' } : {});
       this.img[name] = texture(this.gl, { src: b, mips: true, repeatX: name.endsWith('world') });
       b.close();
     } catch { delete this.img[name]; }

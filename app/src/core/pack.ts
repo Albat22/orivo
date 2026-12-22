@@ -5,8 +5,24 @@ const TYPES: Record<string, any> = { float32: Float32Array, uint32: Uint32Array,
 
 export const progress = { total: 0, done: 0, on: () => {} };
 
+declare const __DATA__: Record<string, string> | undefined;   // file → short hash of its content, see vite.config.ts
+/** Where a data file is. The address changes with the content, so a copy kept from an earlier release is never taken for it. */
+export const dataUrl = (file: string) => { const v = typeof __DATA__ === 'undefined' ? '' : __DATA__[file]; return `data/${file}${v ? `?v=${v}` : ''}`; };
+
+/** The first release kept its data under bare addresses, and its worker, still in charge when this release first opens, looks past the ?v= above.
+ *  Those copies have to go before anything is read, or the new page would show the old data. */
+export async function dropBareCopies() {
+  if (!('caches' in globalThis) || !navigator.serviceWorker?.controller) return;
+  try {
+    for (const k of await caches.keys()) if (k.startsWith('orivo-')) {
+      const c = await caches.open(k);
+      await Promise.all((await c.keys()).filter((r) => /\/data\/[\w-]+\.z$/.test(r.url)).map((r) => c.delete(r)));
+    }
+  } catch { /* storage is closed to this page: there is nothing to drop */ }
+}
+
 async function inflate(name: string): Promise<ArrayBuffer> {
-  const r = await fetch(`data/${name}.z`);
+  const r = await fetch(dataUrl(name + '.z'));
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
   const buf = await r.arrayBuffer();
   progress.done += buf.byteLength;

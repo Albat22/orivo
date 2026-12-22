@@ -1,6 +1,6 @@
 // Written by tools/publish.mjs. The app shell is stored on install; data files are stored the first time they are used.
-const CACHE = 'orivo-c8874b498f';
-const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', ...["assets/index-BaHCbOhk.css","assets/index-DJsGy7JO.js","assets/poster-CH5DYPqZ.js","assets/readex-pro-arabic-wght-normal-DiwT_uOQ.woff2","assets/readex-pro-latin-wght-normal--ekFhJJC.woff2","assets/reem-kufi-arabic-wght-normal-DEc70LOo.woff2","assets/reem-kufi-latin-wght-normal-D4haMHFz.woff2","assets/tile.worker-CfrqHFY8.js"]];
+const CACHE = 'orivo-e3d7e90a10';
+const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', ...["assets/index-BaHCbOhk.css","assets/index-Bk9Ui1aH.js","assets/poster-B0TYHHz-.js","assets/readex-pro-arabic-wght-normal-DiwT_uOQ.woff2","assets/readex-pro-latin-wght-normal--ekFhJJC.woff2","assets/reem-kufi-arabic-wght-normal-DEc70LOo.woff2","assets/reem-kufi-latin-wght-normal-D4haMHFz.woff2","assets/tile.worker-CfrqHFY8.js"]];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('orivo-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
@@ -9,10 +9,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     if (r.mode === 'navigate') {          // the page itself: network first, so a new release shows at once
-      try { const n = await fetch(r); if (n.ok) c.put('./', n.clone()); return n; } catch { return (await c.match('./')) ?? Response.error(); }
+      try { const n = await fetch(r.url, { cache: 'no-cache' }); if (n.ok) c.put('./', n.clone()); return n; } catch { return (await c.match('./')) ?? Response.error(); }
     }
-    const hit = await c.match(r, { ignoreSearch: true });
-    if (hit) return hit;                   // files never change within one cache version
+    const hit = await c.match(r);          // the whole address counts: a data file carries the hash of its content in ?v=
+    if (hit) return hit;
     const n = await fetch(r);
     if (n.ok) c.put(r, n.clone());
     return n;

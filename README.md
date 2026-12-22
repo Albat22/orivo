@@ -40,7 +40,7 @@ npm run e2e       # drive the published site in Chromium (needs Playwright)
 npm run data      # rebuild data/ from data-src/ (Python 3)
 ```
 
-GitHub Pages serves the repository root, so **run `npm run build` and commit the result** after changing anything in `app/`. `index.html`, `assets/` and `sw.js` in the root are generated: edit `app/` and `tools/` instead.
+GitHub Pages serves the repository root, so **run `npm run build` and commit the result** after changing anything in `app/` or `data/`: the page asks for each data file by a hash of its content. `index.html`, `assets/` and `sw.js` in the root are generated: edit `app/` and `tools/` instead.
 
 | Path | What it holds |
 |---|---|

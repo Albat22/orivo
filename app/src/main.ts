@@ -5,7 +5,7 @@ import { Atlas } from './atlas';
 import { App, HOME } from './app';
 import { UI } from './ui/ui';
 import { keptDark } from './ui/panels';
-import { progress } from './core/pack';
+import { dropBareCopies, progress } from './core/pack';
 import { $ } from './ui/dom';
 
 const intro = $('#intro'), bar = $('#bar'), note = $('#note');
@@ -19,6 +19,7 @@ async function boot() {
   const store = new Store(), atlas = new Atlas(scene, store), app = new App(scene, store, atlas), cam = scene.cam;
   progress.total = 2.35e6; progress.on = () => bar.style.setProperty('--v', `${Math.min(96, (progress.done / progress.total) * 100)}%`);
   const text = 'شبكة Abc 123', fonts = Promise.all(["500 20px 'Reem Kufi Variable'", "600 20px 'Reem Kufi Variable'", "400 14px 'Readex Pro Variable'", "300 14px 'Readex Pro Variable'"].map((f) => document.fonts.load(f, text))).catch(() => {});
+  await dropBareCopies();
   await Promise.all([store.boot(), scene.terrain.load(), fonts, scene.terrain.image('day-world')]);
   await atlas.base();
   const ui = new UI(app);
