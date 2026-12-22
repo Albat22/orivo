@@ -17,7 +17,7 @@ async function boot() {
   const said = /[#&]lang=(ar|en)\b/.exec(location.hash)?.[1] as 'ar' | 'en' | undefined, want = said ?? keptLang();
   const heavy = { irq: 0.09e6, gulf: 0.13e6, eur: 0.1e6, all: 0.73e6 };   // the lines of each region, see tools/build_data.py
   progress.total = (want === 'en' ? 1.58e6 : 1.55e6) + heavy[regionIn(location.hash)]; progress.on = () => intro.progress(0.96 * Math.min(1, progress.done / progress.total));
-  if (want === 'en') await setLang('en').catch(() => {});   // without its dictionary the atlas still opens, in Arabic
+  if (want === 'en') await setLang('en').catch(() => setLang('ar'));   // without its dictionary the atlas still opens, in Arabic
   let scene: Scene;
   try { scene = new Scene($<HTMLCanvasElement>('#map canvas')); }
   catch (e) { console.error(e); return intro.fail(L('لم يستطع هذا المتصفح تشغيل الرسم ثلاثي الأبعاد (WebGL2). حدّثه أو فعّل تسريع الرسوميات ثم أعد المحاولة.', 'This browser could not start 3D graphics (WebGL2). Update it or turn on graphics acceleration, then try again.')); }

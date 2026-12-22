@@ -8,7 +8,10 @@ export type Part = [who: string, note: string | 0, src: string[], guess: 0 | 1];
 export type Tab = 'make' | 'build' | 'care' | 'check';
 export interface Row { make?: Part[]; build?: Part[]; run?: Part[]; care?: Part[] | 'run'; check?: Part[]; how?: [string, string[]]; log?: [string, string, string[]][]; note?: [string, string[]]; differ?: 1 }
 /** `did`: what the company did for the pipelines of Iraq, in a few words per tab */
-export interface Firm extends Company { did?: Partial<Record<Tab, string>>; s?: string[] }
+/** a maker of pipes: how it makes them, the widest it made for Iraq in inches, and how firmly the source ties it to Iraq */
+export type Tie = 'home' | 'line' | 'iraq' | 'approved' | 'plan';
+export interface Mill { how?: string[]; od?: number; tie: Tie; since?: string; job?: 'coat' | 'trade' }
+export interface Firm extends Company { mill?: Mill; did?: Partial<Record<Tab, string>>; s?: string[] }
 export interface WorkFile {
   date: string; types: Record<string, { ar: string; en: string; color: string }>; co: Firm[]; src: Srcs;
   guide: Record<'make' | 'care', [id: string, title: string, text: string][]>; guideSrc: Record<'make' | 'care', string[]>;
@@ -72,7 +75,7 @@ export class Work {
         put.push(m); out.push({ t: text, lon: m[0], lat: m[1], style: 'firm', pri: -4 - Math.min(3, P.km[i] / 250) + put.length, max: put.length > 1 ? 2600 : P.km[i] > 60 ? 7000 : 1500, sel: o.id ? { t: 'company', id: o.id } : { t: 'pipe', i } });
       }
     }
-    if (t === 'make') { const m = this.firms.get('scis'); if (m?.hq) out.push({ t: L('معمل أنابيب خور الزبير', 'Khor al-Zubair pipe plant'), lon: m.hq[0], lat: m.hq[1], style: 'mill', pri: -8, max: 7000, sel: { t: 'company', id: m.id } }); }
+    if (t === 'make') { const m = this.firms.get('scis'); if (m?.hq) out.push({ t: L('معمل الأنابيب العراقي', 'Iraqi pipe plant'), lon: m.hq[0], lat: m.hq[1], style: 'mill', pri: -8, max: 7000, sel: { t: 'company', id: m.id } }); }
     return out;
   }
 }

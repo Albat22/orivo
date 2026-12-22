@@ -1,4 +1,4 @@
-import { L, lang } from '../core/lang';
+import { L, lang, far, U } from '../core/lang';
 import { BARREL, holds, inches, wide, type Size } from '../size';
 import { big, h, num, svg, type Kid } from './dom';
 
@@ -10,7 +10,7 @@ function across(s: Size): [string, string] {
 const span = (s: Size) => { const v = s.unit === 'in' ? s.v : s.v.map((x) => Math.round(x / 25.4)), a = v[0], b = v[v.length - 1]; return a === b ? `${a}` : `${a}–${b}`; };
 /** length, diameter, width: what everybody asks for first */
 export const stats = (km: number, s: Size | null): Kid[] => [
-  h('div', null, h('b', null, num(km)), L('كم طولًا', 'km long')),
+  h('div', null, h('b', null, num(Math.round(far(km) * 10) / 10)), U('كم طولًا', 'km long')),
   s && h('div', null, h('b', null, span(s)), L('عقدة قطرًا', 'inches in diameter')),
   s && h('div', null, h('b', null, across(s)[0]), across(s)[1]),
 ];

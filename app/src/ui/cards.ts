@@ -1,7 +1,7 @@
 import { regionOf } from '../regions';
 import type { App } from '../app';
 import { FACC, spot, walk, type Sel } from '../atlas';
-import { L, lang, nm, nm2, tr } from '../core/lang';
+import { L, lang, nm, nm2, tr, far, U } from '../core/lang';
 import { FKIND, kindOf, lifeOf, qualOf, subOf, type Company, type Gem, type IraqItem, type Srcs } from '../store';
 import { SECTIONS } from '../sections';
 import { LIFEC, SUBC, visible, type RGB } from '../style';
@@ -133,7 +133,7 @@ function profile(app: App, el: HTMLElement, w: ReturnType<typeof walk>, c: strin
   const show = (f: number) => {
     held = f; const k = clampI(Math.round(f * (N - 1)), N);
     for (const e of [line, dot]) e.setAttribute('opacity', '1');
-    line.setAttribute('x1', String(X(k))); line.setAttribute('x2', String(X(k))); dot.setAttribute('cx', String(X(k))); dot.setAttribute('cy', String(Y(z[k]))); at.textContent = L(`كم ${num(Math.round(f * km))} · ارتفاع ${metres(z[k])}`, `km ${num(Math.round(f * km))} · height ${metres(z[k])}`);
+    line.setAttribute('x1', String(X(k))); line.setAttribute('x2', String(X(k))); dot.setAttribute('cx', String(X(k))); dot.setAttribute('cy', String(Y(z[k]))); at.textContent = U(`كم ${num(Math.round(far(f * km)))} · ارتفاع ${metres(z[k])}`, `km ${num(Math.round(far(f * km)))} · height ${metres(z[k])}`);
   };
   // the bundled model draws the shape at once; the figure waits for the exact heights, so it never changes under the reader
   const { flat, exact } = app.scene.terrain.along(p, w.km);
@@ -159,7 +159,7 @@ async function here(app: App, s: Extract<Sel, { t: 'spot' }>): Promise<Card> {
     kind: s.me ? L('موقعك الآن', 'Where you are') : L('نقطة على الخريطة', 'A point on the map'), color: 'var(--gyp)', title: s.me ? L('أنت هنا', 'You are here') : town && town.d < 40 ? L(`${town.d < 3 ? '' : 'قرب '}${town.t}`, `${town.d < 3 ? '' : 'Near '}${town.t}`) : cc ? st.land(cc) : L('في البحر', 'At sea'),
     acts: [h('button.main', { onclick: () => { app.close(); app.measure([[lon, lat]]); } }, icon('ruler', 18), L('قِس من هنا', 'Measure from here'))],
     body: [
-      h('div.lead', null, pipes[0] && h('div', null, h('b', null, n1(pipes[0].d < 10 ? pipes[0].d : Math.round(pipes[0].d))), L('كم إلى أقرب خط', 'km to the nearest line')), (cc || up > 0) && h('div', null, h('b', null, num(Math.round(up))), L('م فوق البحر', 'm above the sea'))),
+      h('div.lead', null, pipes[0] && h('div', null, h('b', null, n1(pipes[0].d < 10 ? far(pipes[0].d) : Math.round(far(pipes[0].d)))), U('كم إلى أقرب خط', 'km to the nearest line')), (cc || up > 0) && h('div', null, h('b', null, num(Math.round(up))), L('م فوق البحر', 'm above the sea'))),
       h('dl', null, row(L('الإحداثيات', 'Coordinates'), place(lon, lat, 5)), row(L('البلد', 'Country'), cc && h('button', { style: under, onclick: () => app.select({ t: 'country', id: cc }) }, st.land(cc))), row(L('أقرب مكان', 'Nearest place'), town && [h('bdi', null, town.t), ` (${away(town.d)})`])),
       pipes.length > 0 && [h('h3', null, L('أقرب الخطوط الظاهرة', 'Nearest lines on the map')), h('div.list', null, pipes.map((x) => pipeRow(app, x.i, null, away(x.d))))],
       sites.length > 0 && [h('h3', null, L('أقرب المنشآت', 'Nearest sites')), h('div.list', null, sites.map((x) => facRow(app, x.i, away(x.d))))],
@@ -192,7 +192,7 @@ async function country(app: App, id: string): Promise<Card> {
     kind: L('بلد', 'Country'), color: 'rgb(250,240,214)', title: nm(c), en: nm2(c),
     acts: [id === 'IRQ' && h('button.main', { onclick: () => app.open('iraq') }, icon('iraq', 18), L('افتح ملف العراق', 'Open the Iraq file')), h('button', { onclick: () => app.open('compare:' + id) }, icon('compare', 18), L('قارن ببلد آخر', 'Compare'))],
     body: [
-      h('div.lead', null, c.km.oil ? h('div', null, h('b', null, num(c.km.oil)), L('كم خطوط نفط عاملة', 'km of oil lines in use')) : null, c.km.gas ? h('div', null, h('b', null, num(c.km.gas)), L('كم خطوط غاز عاملة', 'km of gas lines in use')) : null),
+      h('div.lead', null, c.km.oil ? h('div', null, h('b', null, num(Math.round(far(c.km.oil)))), U('كم خطوط نفط عاملة', 'km of oil lines in use')) : null, c.km.gas ? h('div', null, h('b', null, num(Math.round(far(c.km.gas)))), U('كم خطوط غاز عاملة', 'km of gas lines in use')) : null),
       out && (c.km.oil || c.km.gas) ? h('button.wide', { id: 'bring', onclick: () => app.setRegion(regionOf(id), false).then((ok) => ok && app.select({ t: 'country', id })) }, L(`أظهر خطوط ${nm(c)} على الخريطة`, `Show the lines of ${nm(c)} on the map`)) : !mine.length && h('p', null, L('لا توجد خطوط لهذا البلد في بيانات الخريطة.', 'The map has no lines for this country.')),
       h('dl', null,
         row(L('إنتاج النفط', 'Oil output'), c.po > 0 && [big(c.po), L(' برميل/يوم', ' barrels/day'), among((x) => x.po)]), row(L('إنتاج الغاز', 'Gas output'), c.pg > 0 && [n1(c.pg / 1000), L(' مليار م³/سنة', ' billion m³/year'), among((x) => x.pg)]),
@@ -239,7 +239,7 @@ async function section(app: App, key: string, i: number): Promise<Card> {
   const d = SECTIONS[key], S = await app.store.section(d.file), it = S.layers[key].items[i], p = it.p ?? (it.g !== undefined ? S.pr[it.g] : {}) ?? {}, k = p.k ?? {}, cls = d.cls[it.c] ?? d.cls[0], a = k['name:ar'] || p.n || p.en || k.name || '', n = lang === 'en' ? p.en || p.n || a : a, two = lang === 'en' ? a : p.en;
   return {
     kind: nm(d), color: cls.c, title: n || nm(cls), en: two && two !== n ? two : undefined,
-    body: [h('div.lead', null, p.kv ? h('div', null, h('b', null, num(p.kv)), L('كيلوفولت', 'kilovolts')) : null, p.mw ? h('div', null, h('b', null, num(p.mw)), L('ميغاواط', 'megawatts')) : null, p.km ? h('div', null, h('b', null, num(p.km)), L('كم', 'km')) : null),
+    body: [h('div.lead', null, p.kv ? h('div', null, h('b', null, num(p.kv)), L('كيلوفولت', 'kilovolts')) : null, p.mw ? h('div', null, h('b', null, num(p.mw)), L('ميغاواط', 'megawatts')) : null, p.km ? h('div', null, h('b', null, num(Math.round(far(p.km)))), U('كم', 'km')) : null),
       h('dl', null, row(L('النوع', 'Type'), nm(cls)), row(L('المشغّل', 'Operator'), own1(k.operator)), row(L('المالك', 'Owner'), own1(k.owner || p.own)), row(L('البلد', 'Country'), p.cc?.map((c: string) => app.store.land(c)).join(L('، ', ', '))), row(L('بدأ', 'Started'), p.y ?? k.start_date), row('IATA', k.iata && ltr(k.iata)), row(L('الرقم', 'Number'), p.ref && p.ref !== n && ltr(p.ref)), row(L('ملاحظة', 'Note'), p.note && tr(p.note))),
       srcs(p.s === 'wri' || p.wri ? link('WRI Global Power Plant Database', 'https://datasets.wri.org/dataset/globalpowerplantdatabase') : null, osm(p.o))],
   };

@@ -1,7 +1,7 @@
 import type { App } from '../app';
 import { distKm } from '../core/geo';
-import { L } from '../core/lang';
-import { $, fill, h, icon, kms, n1, num, svg } from './dom';
+import { L, far, miles } from '../core/lang';
+import { $, fill, h, icon, kms, n1, num, svg, unit } from './dom';
 
 /** What is drawn over the map by hand: the measuring line and the pin of a chosen point. Both stay on their places as the view turns. */
 export class Ink {
@@ -47,4 +47,4 @@ export class Ink {
   }
   relang() { if (this.bar) this.panel(); }
 }
-const dist = (km: number) => (km && km < 1 ? `${num(Math.round(km * 1000))} ${L('م', 'm')}` : km < 100 ? `${n1(km)} ${L('كم', 'km')}` : kms(Math.round(km)));
+const dist = (km: number) => (miles ? (km && km < 0.3 ? `${num(Math.round(km * 3280.84))} ${L('قدم', 'ft')}` : `${n1(far(km))} ${unit()}`) : km && km < 1 ? `${num(Math.round(km * 1000))} ${L('م', 'm')}` : km < 100 ? `${n1(km)} ${L('كم', 'km')}` : kms(Math.round(km)));

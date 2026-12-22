@@ -8,6 +8,7 @@ const { chromium } = await import('playwright').catch(() => createRequire('/')('
 
 const srv = await serve(), base = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const make = browser.newContext.bind(browser); browser.newContext = (o) => make({ locale: 'ar-IQ', ...o });   // the page follows the language of the device
 const BASRA = '#v=47.6,30.6,2350,0.60,0.00', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** `calm`: for the parts that look at the panels and not at the picture. Without a graphics card drawing a million kilometres of line takes most of the time, so the lines are not drawn there */
 const calm = (p) => p.waitForFunction(() => window.ORIVO?.ready, null, { timeout: 40000 }).then(() => p.evaluate(() => { ORIVO.scene.objects.splice(0); ORIVO.scene.quality = 0.25; ORIVO.scene.resize(); }));
@@ -72,6 +73,15 @@ const parts = {
     // an old address keeps what it showed
     const c2 = await browser.newContext({ viewport: { width: 700, height: 460 } }), old = await open('#v=-95.00,35.00,3000,0.40,0.00', { ctx: c2, asIs: true }); assert.equal(await old.js(() => ORIVO.store.region.id), 'all');
     assert.deepEqual([...bad, ...old.bad], []); return `${irq[0]} / ${gulf[0]} / ${eur[0]} / ${all[0]}`;
+  },
+  async world() {
+    // the page speaks the visitor's language, and distances can be read in miles
+    const see = async (o, hash = '') => { const c = await browser.newContext({ viewport: { width: 1000, height: 640 }, reducedMotion: 'reduce', ...o }), t = await open(hash, { ctx: c }); return { ...t, lang: await t.js(() => [document.documentElement.lang, document.documentElement.dir, document.querySelector('#lens h1').textContent]) }; };
+    const de = await see({ locale: 'de-DE', timezoneId: 'Europe/Berlin' }); assert.deepEqual(de.lang.slice(0, 2), ['en', 'ltr']); assert.match(de.lang[2], /Iraq/);
+    const bgd = await see({ locale: 'en-US', timezoneId: 'Asia/Baghdad' }); assert.equal(bgd.lang[0], 'ar', 'an English phone in Baghdad');
+    const km = () => de.js(() => parseFloat(document.querySelector('#lens .say b').textContent.replace(/,/g, ''))), was = await km(), unit = () => de.js(() => document.querySelector('#lens').textContent);
+    await de.js(() => ORIVO.ui.measureIn(true)); assert.ok(/ mi/.test(await unit())); await de.p.reload(); await de.until(() => window.ORIVO?.ready); assert.ok(/ mi/.test(await unit()), 'the choice is kept'); assert.ok(Math.abs((await km()) / was - 0.62) < 0.04);
+    assert.deepEqual([...de.bad, ...bgd.bad], []);
   },
   async show() {
     // what the map shows: the refineries go, everything but the lines goes, and the choice stays
@@ -185,9 +195,11 @@ const parts = {
     await p.click('#top nav button:has-text("شركات الأنابيب")'); await until(() => document.querySelectorAll('.tabs button').length === 4 && ORIVO.app.look.only);
     const size = {}; for (const t of ['build', 'care', 'check', 'make']) { await p.click(`.tabs button:nth-child(${['make', 'build', 'care', 'check'].indexOf(t) + 1})`); await until((k) => ORIVO.app.panel === 'work:' + k && document.querySelector('.tabs [aria-selected=true] em'), t); size[t] = await lit(); assert.ok(await js(() => ORIVO.atlas.notes.length), t); }
     assert.ok(size.care > size.build && size.build > size.make && size.make > size.check && size.check > 0, JSON.stringify(size));
-    assert.ok(await js(() => /خور الزبير/.test(ORIVO.atlas.notes.map((n) => n.t).join())), 'the mill of Khor al-Zubair is named on the map');
+    assert.ok(await js(() => /معمل الأنابيب العراقي/.test(ORIVO.atlas.notes.map((n) => n.t).join())), 'the mill of Khor al-Zubair is named on the map');
+    // the makers stand under how firmly the sources tie them to Iraq, those in Iraq first; each with its sources
+    const mk = await js(() => { const w = ORIVO.store.crew, l = w.list('make'); return [l.length, l.filter((x) => x.mill?.tie === 'home').every((x) => x.c === 'IRQ'), l.every((x) => x.mill && x.s?.length), document.querySelectorAll('.makers button').length, document.querySelectorAll('.makers').length]; }); assert.ok(mk[0] >= 20 && mk[1] && mk[2] && mk[3] === mk[0] && mk[4] === 5, mk.join());
     // one company: only its own lines stay lit; one of its lines: the card tells who made it, and the rest stays lit
-    const firm = await p.textContent('.firms button span >> nth=0'); await p.click('.firms button >> nth=0'); await until((n) => n.startsWith(document.querySelector('#sheet h2')?.textContent), firm);
+    const firm = await p.textContent('.makers button b >> nth=0'); await p.click('.makers button >> nth=0'); await until((n) => n.startsWith(document.querySelector('#sheet h2')?.textContent), firm);
     const own = await lit(); assert.ok(own > 0 && own < size.make, `${own} lines of one company`);
     await p.click('#body .list button >> nth=0'); await until(() => document.querySelector('.crew dl')); assert.ok(firm.startsWith(await p.textContent('.crew .who button >> nth=0'))); assert.equal(await lit(), own);
     await p.click('.crew h3 button'); await until(() => ORIVO.app.panel === 'work:build' && ORIVO.app.look.only); assert.equal(await lit(), size.build);

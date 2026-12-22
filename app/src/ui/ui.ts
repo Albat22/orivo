@@ -1,6 +1,6 @@
 import { REGIONS, type RegionId } from '../regions';
 import { distKm } from '../core/geo';
-import { L, keepLang, lang, nm, setLang, type Lang } from '../core/lang';
+import { L, far, keepLang, lang, nm, setLang, type Lang, miles, setMiles } from '../core/lang';
 import { FULL, START, LENSES, packShow, type App, type LensId } from '../app';
 import { FKIND, kindOf, lifeOf, subOf } from '../store';
 import { DIAC, DIAS, LIFEC, NONE, QUALC, SUBC, YEARC, YEARS, type RGB } from '../style';
@@ -10,7 +10,7 @@ import { backSteps } from './back';
 import { Ink } from './ink';
 import { keepDark, panelFor, savedList, setSaved } from './panels';
 import { colorPick, showGrid } from './show';
-import { $, big, bpd, fill, fold, h, icon, kms, n1, num, pct, svg, type Kid } from './dom';
+import { $, big, bpd, fill, fold, h, icon, kms, n1, num, pct, svg, unit, type Kid } from './dom';
 
 const SHARE_BASE = () => location.href.split('#')[0];
 export class UI {
@@ -57,6 +57,8 @@ export class UI {
     keepLang(l); this.index = null; this.build(); this.ink.relang(); a.notes(); this.sheet(true); this.story();
     await a.atlas.relabel().catch(() => {});
   }
+  /** kilometres or miles, at once and everywhere */
+  private measureIn(mi: boolean) { setMiles(mi); this.build(); this.ink.relang(); this.sheet(true); this.toast(mi ? L('المسافات بالميل', 'Distances in miles') : L('المسافات بالكيلومتر', 'Distances in kilometres')); }
   // ---- header
   private top() {
     const a = this.app, open = (p: string) => () => (a.panel?.split(':')[0] === p ? a.close() : a.open(p));
@@ -141,7 +143,7 @@ export class UI {
         : by === 'dia' ? [...DIAC.map((x, i): [string, RGB] => [i === 4 ? L(`${DIAS[4]} عقدة فأكثر`, `${DIAS[4]}″ and wider`) : i ? L(`${DIAS[i]}–${DIAS[i + 1]} عقدة`, `${DIAS[i]}–${DIAS[i + 1]}″`) : L(`أقل من ${DIAS[1]} عقدة`, `Under ${DIAS[1]}″`), x]), [L('غير معلن', 'Not disclosed'), NONE]] : [];
       k = [
         h('h1', null, c ? L(`شبكة ${cn}`, `The network of ${cn}`) : L('شبكة النفط والغاز', 'The oil and gas network')),
-        h('p.say', null, h('b', null, `${big(T.km)} ${L('كم', 'km')}`), c ? L(' من الخطوط. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.', ' of lines. Touch any line to see its diameter, its length and who runs it.') : L(` من الخطوط في ${T.countries} دولة. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.`, ` of lines in ${T.countries} countries. Touch any line to see its diameter, its length and who runs it.`)),
+        h('p.say', null, h('b', null, `${big(far(T.km))} ${unit()}`), c ? L(' من الخطوط. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.', ' of lines. Touch any line to see its diameter, its length and who runs it.') : L(` من الخطوط في ${T.countries} دولة. اضغط أي خط لتعرف قطره وطوله ومن يشغّله.`, ` of lines in ${T.countries} countries. Touch any line to see its diameter, its length and who runs it.`)),
         subs(),
         h('div.chips.long', { role: 'group', 'aria-label': L('حالة الخط', 'Status of the line') }, life.map((t, i) => h('button', { 'aria-pressed': String(a.look.life[i]), onclick: () => a.toggleLife(i) }, t))),
         h('div.long', null, colorPick(a)),
@@ -292,7 +294,7 @@ export class UI {
     return { kind: L('القائمة', 'Menu'), title: L('استكشف', 'Explore'), body: [
       h('div.list', null, it('iraq', 'iraq', L('ملف العراق', 'Iraq file'), L('الاحتياطي والحقول وخطوط التصدير', 'Reserves, fields and export lines')), it('work', 'pipe', L('شركات الأنابيب في العراق', 'Pipeline companies in Iraq'), L('من صنعها ومدّها ويصونها', 'Who made, laid and maintains them')), it('lines', 'rows', L('قائمة الخطوط', 'List of lines'), L('الأطول والأعرض والأحدث، وجدول للتنزيل', 'Longest, widest, newest, and a table to download')), it('companies', 'building', L('الشركات', 'Companies'), L('من يملك ويشغّل', 'Who owns and runs what')), it('compare', 'compare', L('مقارنة', 'Compare'), L('بلدان وجهًا لوجه', 'Two countries, face to face'))),
       part(L('الخريطة', 'The map'), it('', 'globe', L('الدول', 'Countries'), L('العراق أو الخليج أو أوربا أو الكل', 'Iraq, the Gulf, Europe or all'), () => a.setPop('region')), it('', 'eye', L('إظهار وإخفاء', 'Show and hide'), L('المصافي والحقول والآبار والأسماء', 'Refineries, fields, wells, names'), () => a.setPop('show')), it('', 'dark', dark ? L('خريطة الأرض', 'Map of the earth') : L('خريطة سوداء', 'Black map'), dark ? L('التضاريس وضوء الشمس', 'Terrain and sunlight') : L('الخطوط أوضح، وبيانات أقل', 'Clearer lines, less data'), () => this.dark(!dark)), it('lens', 'net', L('حالة الخطوط وألوانها', 'Status and colours of the lines'), L('عامل ومقترح ومتوقف، ولوّن حسب القطر', 'Working, planned, idle; colour by diameter')), it('layers', 'layers', L('الطبقات', 'Layers'), L('كهرباء ومياه وموانئ وطرق', 'Power, water, ports and roads')), it('', 'tilt', L('إمالة المشهد', 'Tilt the view'), L('من فوق أو من جانب', 'From above or from the side'), () => cam.flyTo({ tilt: cam.tilt > 0.5 ? 0 : 1.05 })), document.fullscreenEnabled && it('', 'full', L('ملء الشاشة', 'Full screen'), L('الخريطة وحدها', 'Nothing but the map'), () => this.full())),
-      part(L('أدوات', 'Tools'), it('', 'ruler', L('قِس المسافة', 'Measure a distance'), L('بين أي نقطتين أو أكثر', 'Between any two points or more'), () => a.measure([])), it('', 'me', L('موقعي', 'Where I am'), L('وأقرب أنبوب إليك', 'And the pipeline nearest to you'), () => this.me()), it('', 'tour', L('جولة سريعة', 'Quick tour'), L('ست محطات في دقيقة', 'Six stops in a minute'), () => this.tour()), it('poster', 'poster', L('ملصق', 'Poster'), L('صورة جاهزة للنشر', 'A picture ready to post')), it('saved', 'save', L('محفوظاتك', 'Your saved places'), L('على هذا الجهاز فقط', 'On this device only')), it('', 'globe', L('English', 'العربية'), L('The whole atlas in English', 'الأطلس كله بالعربية'), () => this.speak(L('en', 'ar') as Lang)), it('about', 'info', L('الأرقام والمصادر', 'Figures and sources'), L('من أين جاءت البيانات', 'Where the data comes from')))] };
+      part(L('أدوات', 'Tools'), it('', 'ruler', L('قِس المسافة', 'Measure a distance'), L('بين أي نقطتين أو أكثر', 'Between any two points or more'), () => a.measure([])), it('', 'me', L('موقعي', 'Where I am'), L('وأقرب أنبوب إليك', 'And the pipeline nearest to you'), () => this.me()), it('', 'tour', L('جولة سريعة', 'Quick tour'), L('ست محطات في دقيقة', 'Six stops in a minute'), () => this.tour()), it('poster', 'poster', L('ملصق', 'Poster'), L('صورة جاهزة للنشر', 'A picture ready to post')), it('saved', 'save', L('محفوظاتك', 'Your saved places'), L('على هذا الجهاز فقط', 'On this device only')), it('', 'ruler', miles ? L('كيلومتر', 'Kilometres') : L('ميل', 'Miles'), miles ? L('اعرض المسافات بالكيلومتر', 'Show distances in kilometres') : L('اعرض المسافات بالميل', 'Show distances in miles'), () => this.measureIn(!miles)), it('', 'globe', L('English', 'العربية'), L('The whole atlas in English', 'الأطلس كله بالعربية'), () => this.speak(L('en', 'ar') as Lang)), it('about', 'info', L('الأرقام والمصادر', 'Figures and sources'), L('من أين جاءت البيانات', 'Where the data comes from')))] };
   }
   /** the parts of the lens column that do not fit above the map on a phone */
   private lensSheet(): Card {

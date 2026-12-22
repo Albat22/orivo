@@ -297,6 +297,13 @@ html[lang=ar] #intro [lang=en],html[lang=en] #intro [lang=ar]{display:none}
 .firms button{grid-template-columns:1fr auto;align-items:start}
 .firms em{text-align:end;color:var(--gyp);font-variant-numeric:tabular-nums}
 .firms em small{display:block;color:var(--mut);font-size:12px}
+.makers button{grid-template-columns:40px 1fr auto;align-items:start;gap:14px;padding:13px 0}
+.makers .ring{width:40px;height:40px;overflow:visible}.makers b{font-weight:500;font-size:15px}
+.makers .where{color:var(--gyp);opacity:.75}.makers span small{line-height:1.6}
+.makers .how1{display:flex!important;flex-wrap:wrap;gap:5px;margin-top:5px}.makers .how1:empty{display:none!important}
+.makers .how1 i{width:auto;height:auto;background:var(--ink3);border-radius:6px;padding:1px 8px;font-style:normal;color:#d5ddd8;font-size:11.5px}
+.makers em{padding-top:3px;color:var(--gyp);font-variant-numeric:tabular-nums}
+h3 .n{color:var(--dim);font:400 13px 'Readex Pro Variable';margin-inline-start:4px}
 .how{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin-top:10px}
 .how figcaption{font-size:12.5px;line-height:1.65;color:#d5ddd8;margin-top:6px}
 .how b{display:block;font-weight:500;font-size:14px;color:var(--gyp)}

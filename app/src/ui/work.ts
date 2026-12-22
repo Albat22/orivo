@@ -1,9 +1,10 @@
 import type { App } from '../app';
-import { L, tr } from '../core/lang';
+import { L, U, far, nm, nm2, tr } from '../core/lang';
 import { lifeOf, type Srcs } from '../store';
-import { TABS, tabName, type Firm, type Part, type Tab, type Work } from '../work';
+import { TABS, tabName, type Firm, type Part, type Mill, type Tab, type Tie, type Work } from '../work';
 import { commas, pipeRow, refs, type Card } from './cards';
-import { h, kms, ltr, num, svg, type Kid } from './dom';
+import { h, icon, kms, ltr, num, svg, type Kid } from './dom';
+import { give } from './export';
 
 const under = { 'text-decoration': 'underline', 'text-underline-offset': '3px' };
 const km = (v: number) => kms(Math.round(v));
@@ -36,10 +37,16 @@ function art(id: string): SVGElement {
   return svg('svg', { viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' }, svg('defs', {}, svg('linearGradient', { id: 'steel', x1: 0, y1: 0, x2: 0, y2: 1 }, ...[['0', 'var(--line)'], ['.28', 'var(--dim)'], ['.6', 'var(--line)'], ['1', 'var(--ink2)']].map(([o, c]) => svg('stop', { offset: o, style: `stop-color:${c}` })))), ...(A[id] ?? A.smls)());
 }
 /** what the outside diameter tells: small pipes are mostly seamless or electric-welded, above 24 inches the seam is laid by submerged arc. Between 16 and 24 inches every way is in use, so nothing can be told */
-const HOW: Record<string, [string, string]> = { smls: ['بلا لحام', 'Seamless'], erw: ['لحام كهربائي', 'Electric-welded'], lsaw: ['قوس مغمور، درزة طولية', 'Submerged arc, straight seam'], ssaw: ['قوس مغمور، درزة حلزونية', 'Submerged arc, spiral seam'] };
+const HOW: Record<string, [string, string]> = { smls: ['بلا لحام', 'Seamless'], erw: ['لحام كهربائي', 'Electric-welded'], lsaw: ['قوس مغمور، درزة طولية', 'Submerged arc, straight seam'], ssaw: ['قوس مغمور، درزة حلزونية', 'Submerged arc, spiral seam'], grp: ['ألياف زجاجية', 'Glass fibre'] };
 const howBySize = (d: [number, number] | null) => (!d ? null : d[0] > 24.5 ? ['lsaw', 'ssaw'] : d[1] < 15.5 ? ['smls', 'erw'] : []);
 /** the same in a few words, for lines outside Iraq */
 export const madeOf = (d: [number, number] | null): Kid => { const k = howBySize(d); return k?.length ? [k[0] === 'smls' ? L('بلا لحام أو بلحام كهربائي', 'Seamless or electric-welded') : L('لحام بالقوس المغمور، بدرزة طولية أو حلزونية', 'Submerged-arc welded, with a straight or a spiral seam'), h('small', null, L('الغالب بهذا القطر، والمصدر لا يذكرها.', 'The usual way at this diameter; the source does not say.'))] : null; };
+
+/** the mouth of the widest pipe a maker made for Iraq, all at one scale; dashed when no source gives a size */
+function ring(m: Mill): SVGElement {
+  const r = m.od ? Math.max(4, (m.od / 56) * 18) : 9, y = 38 - r;
+  return svg('svg', { viewBox: '0 0 40 40', class: 'ring', 'aria-hidden': 'true' }, svg('circle', { cx: 20, cy: y, r, fill: m.od ? 'var(--ink3)' : 'none', stroke: m.od ? 'var(--gyp)' : 'var(--dim)', 'stroke-width': m.od ? 2 : 1.3, ...(m.od ? {} : { 'stroke-dasharray': '3 3' }) }), m.od ? (() => { const t = svg('text', { x: 20, y: r > 9 ? y + 4 : y - r - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--gyp)' }); t.textContent = String(m.od) + '″'; return t; })() : svg('path', { d: `M12 38.500H28`, stroke: 'var(--rule)' }));
+}
 
 // ---------------------------------------------------------------- the panel
 const VERB: Record<Tab, [string, string]> = { make: ['الصنع', 'Making'], build: ['المدّ', 'Laying'], care: ['التشغيل والصيانة', 'Running and upkeep'], check: ['الفحص', 'Inspection'] };
@@ -52,17 +59,22 @@ export function workPanel(app: App, w: Work, t: Tab): Card {
     check: L('الفحص من داخل الأنبوب أقل الأعمال إعلانًا. هذا كل ما وجدناه، ولم نجد عقدًا معلنًا في 2026.', 'Inspection from inside the pipe is the work that is announced least. This is all we found, and no contract announced in 2026.'),
   };
   const line = (x: Firm) => { const l = w.linesOf(x.id, t), v = w.kmOf(x.id, t); return h('button', { onclick: () => app.select({ t: 'company', id: x.id }, !l.length) }, h('span', null, w.who(x.id), h('small', null, tr(x.did![t]!))), h('em', null, v ? km(v) : '', h('small', null, app.store.land(x.c)))); };
+  // the makers stand under what the source says of them: in Iraq, for a line it names, for Iraq in general, only approved, only announced
+  const TIE: [Tie, string, string][] = [['home', L('مصانع داخل العراق', 'Plants in Iraq'), ''], ['line', L('صنعت لخط معروف في العراق', 'Made pipe for a known line in Iraq'), ''], ['iraq', L('وردت أنابيب إلى العراق', 'Supplied pipes to Iraq'), L('المصدر لا يسمّي الخط.', 'The source does not name the line.')], ['approved', L('مؤهلة للتوريد', 'Approved to supply'), L('لدى جهة عراقية، ولم نجد شحنة معلنة.', 'By an Iraqi body; we found no announced delivery.')], ['plan', L('معامل أُعلنت ولم نجد خبر افتتاحها', 'Announced plants with no news of an opening'), '']];
+  const maker = (x: Firm) => { const m = x.mill!, l = w.linesOf(x.id, 'make'), v = w.kmOf(x.id, 'make'); return h('button', { onclick: () => app.select({ t: 'company', id: x.id }, !l.length) }, ring(m), h('span', null, h('b', null, w.who(x.id)), h('small.where', null, [x.city && nm(x.city), app.store.land(x.c)].filter(Boolean).join(L('، ', ', '))), h('small', null, tr(x.did!.make!)), h('small.how1', null, [m.job === 'coat' ? L('تغليف', 'Coating') : m.job === 'trade' ? L('تجارة وتوريد', 'Trading') : null, ...(m.how ?? []).map((k) => L(...(HOW[k] ?? [k, k])))].filter(Boolean).map((k) => h('i', null, k)))), h('em', null, v ? km(v) : '')); };
+  const makers = t === 'make' && TIE.map(([k, title, say]) => { const l = firms.filter((x) => x.mill?.tie === k); return l.length > 0 && [h('h3', null, title, ' ', h('small.n', null, String(l.length))), say && h('p.fine', null, say), h('div.list.makers', null, l.map(maker))]; });
+  const table = () => { const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }; give(`orivo-iraq-pipe-makers.csv`, new Blob(['\ufeff', [[L('الشركة', 'Company'), L('الاسم الآخر', 'Other name'), L('البلد', 'Country'), L('المدينة', 'City'), L('الصلة بالعراق', 'Tie to Iraq'), L('ماذا صنعت', 'What it made'), L('الموقع', 'Website'), L('المصادر', 'Sources')], ...TIE.flatMap(([k, title]) => firms.filter((x) => x.mill?.tie === k).map((x) => [nm(x), nm2(x), app.store.land(x.c), x.city ? nm(x.city) : '', title, tr(x.did!.make!), x.web, (x.s ?? []).map((s) => F.src[s]?.[1]).filter(Boolean).join(' ')]))].map((r) => r.map(q).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' })); };
   const news = F.news.filter((n) => n[0] === t);
   return {
     kind: [h('button', { onclick: () => app.open('iraq'), style: under }, L('ملف العراق', 'Iraq file')), L(' · أنابيب النفط والغاز', ' · oil and gas pipelines')], title: L('شركات الأنابيب في العراق', 'Pipeline companies in Iraq'),
     body: [
-      h('div.tabs', { role: 'tablist', 'aria-label': L('ماذا عملت الشركة', 'What the company did') }, TABS.map((x) => h('button', { role: 'tab', 'aria-selected': String(x === t), onclick: () => x !== t && app.workTab(x) }, h('span', null, tabName(x)), h('em', null, h('b', null, num(Math.round(c[x][0] + c[x][1]))), L(` كم · ${w.list(x).length} شركة`, ` km · ${w.list(x).length} companies`)), h('i', { style: { '--a': `${(c[x][0] / all) * 100}%`, '--b': `${((c[x][0] + c[x][1]) / all) * 100}%` } })))),
+      h('div.tabs', { role: 'tablist', 'aria-label': L('ماذا عملت الشركة', 'What the company did') }, TABS.map((x) => h('button', { role: 'tab', 'aria-selected': String(x === t), onclick: () => x !== t && app.workTab(x) }, h('span', null, tabName(x)), h('em', null, h('b', null, num(Math.round(far(c[x][0] + c[x][1])))), U(` كم · ${w.list(x).length} شركة`, ` km · ${w.list(x).length} companies`)), h('i', { style: { '--a': `${(c[x][0] / all) * 100}%`, '--b': `${((c[x][0] + c[x][1]) / all) * 100}%` } })))),
       h('p.fine', { style: { 'margin-top': '10px' } }, L(`كل شريط من ${km(all)}، أي كل ما بُني أو يُبنى في العراق هنا. الخافت منه استنتاج من مهام الشركة.`, `Each bar stands for ${km(all)}: everything built or being built in Iraq on this map. The faint part is inferred from the company’s duties.`)),
       h('p.said', null, say[t]),
-      h('div.list.firms', null, on.map(line)),
-      off.length > 0 && [h('h3', null, L('أعمال لم يُذكر خطها', 'Work whose line is not named')), h('div.list.firms', null, off.map(line))],
+      makers ? [makers, h('div.acts', { style: { 'margin-top': '16px' } }, h('button', { onclick: table }, icon('down', 18), L('جدول Excel بالصنّاع', 'Spreadsheet of the makers')))] : h('div.list.firms', null, on.map(line)),
+      !makers && off.length > 0 && [h('h3', null, L('أعمال لم يُذكر خطها', 'Work whose line is not named')), h('div.list.firms', null, off.map(line))],
       (t === 'make' || t === 'care') && [h('h3', null, t === 'make' ? L('كيف يُصنع الأنبوب', 'How a pipe is made') : L('كيف يُصان الأنبوب', 'How a pipe is looked after')), h('div.how', null, F.guide[t].map(([id, title, text]) => h('figure', null, art(id), h('figcaption', null, h('b', null, tr(title)), tr(text))))), h('p.fine', null, L('المصدر: ', 'Source: '), from(F.guideSrc[t], F.src))],
-      news.length > 0 && [h('h3', null, t === 'make' ? L('معامل أُعلنت وموردون', 'Announced mills and suppliers') : t === 'care' ? L('أعمال صيانة معلنة', 'Announced maintenance') : L('مناقصات', 'Tenders')), h('dl', null, news.map(([, d, x, s]) => [h('dt', null, d ? ltr(tr(d)) : L('دون تاريخ', 'Undated')), h('dd', null, tr(x), h('small', null, from(s, F.src)))]))],
+      news.length > 0 && [h('h3', null, t === 'care' ? L('أعمال صيانة معلنة', 'Announced maintenance') : L('مناقصات', 'Tenders')), h('dl', null, news.map(([, d, x, s]) => [h('dt', null, d ? ltr(tr(d)) : L('دون تاريخ', 'Undated')), h('dd', null, tr(x), h('small', null, from(s, F.src)))]))],
       h('p.fine', null, L('«غير معلن» على بطاقة الخط تعني أننا لم نجد مصدرًا منشورًا. روجعت المعلومات في ', '“Not disclosed” on a line’s card means we found no published source. Last reviewed on '), ltr(F.date), '.'),
     ],
   };

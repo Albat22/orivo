@@ -1,4 +1,4 @@
-import { L, lang } from '../core/lang';
+import { L, lang, far, miles } from '../core/lang';
 
 /** Tiny DOM helpers: no framework, no innerHTML for data. */
 export type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -30,7 +30,8 @@ export const fig = (t: string): Kid => { const m = /^([\d.,]+) (\D+)$/.exec(t); 
 /** 38٪ or 38% */
 export const pct = (v: number | string) => `${v}${L('٪', '%')}`;
 /** the units met everywhere */
-export const kms = (v: number) => `${num(v)} ${L('كم', 'km')}`;
+export const kms = (v: number) => `${num(miles && far(v) >= 100 ? Math.round(far(v)) : far(v))} ${unit()}`;
+export const unit = () => (miles ? L('ميل', 'mi') : L('كم', 'km'));
 export const bpd = (v: number) => `${big(v)} ${L('ب/ي', 'b/d')}`;
 export const ltr = (s: Kid) => h('bdi', { dir: 'ltr' }, s);
 /** a short text that a touch copies */

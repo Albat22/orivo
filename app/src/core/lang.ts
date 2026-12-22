@@ -29,4 +29,14 @@ export async function setLang(l: Lang) {
 }
 const KEY = 'orivo.lang';
 export const keepLang = (l: Lang) => { try { localStorage.setItem(KEY, l); } catch { /* private window */ } };
-export const keptLang = (): Lang => { try { return localStorage.getItem(KEY) === 'en' ? 'en' : 'ar'; } catch { return 'ar'; } };
+/** the first line of the page has settled it already: the link, the last choice, or what the visitor's device speaks (index.html) */
+export const keptLang = (): Lang => (document.documentElement.lang === 'en' ? 'en' : 'ar');
+
+/** kilometres everywhere, or miles for whoever asks for them. The choice is kept on this device */
+const UNIT = 'orivo.miles';
+export let miles = false; try { miles = localStorage.getItem(UNIT) === '1'; } catch { /* private window */ }
+export function setMiles(on: boolean) { miles = on; try { localStorage.setItem(UNIT, on ? '1' : '0'); } catch { /* private window */ } }
+/** a distance in the unit on screen */
+export const far = (km: number) => (miles ? km / 1.609344 : km);
+/** words that stand beside such a number */
+export const U = (ar: string, en: string) => (miles ? L(ar.replace('كم', 'ميل'), en.replace(/\bkm\b/, 'miles')) : L(ar, en));

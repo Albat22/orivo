@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { L, airy, lang } from '../core/lang';
+import { L, airy, lang, far, U } from '../core/lang';
 import { lifeOf, subOf } from '../store';
 import { SUBC } from '../style';
 import { inches, sizeOf, type Size } from '../size';
@@ -36,7 +36,7 @@ export async function drawingOf(app: App, i: number) {
   x.fillStyle = rgb; x.fillRect(rtl ? edge - 90 : edge, 84, 90, 10); x.fillStyle = '#a9b8b6'; x.font = `400 32px ${R}`; x.fillText(`${subOf(P.s[i])} · ${lifeOf(P.l[i])}`, edge + on * 112, 100);
   let z = 76; const name = airy(st.name(i)); do { x.font = `500 ${z}px ${K}`; z -= 3; } while (x.measureText(name).width > W - 144 && z > 34); x.fillStyle = '#f4efe4'; x.fillText(name, edge, 200);
   const span = (v: number[], f: (n: number) => string) => (v.length > 1 && f(v[0]) !== f(v[v.length - 1]) ? `${f(v[0])}–${f(v[v.length - 1])}` : f(v[v.length - 1])), m = s.od[s.od.length - 1] >= 1000, v = s.unit === 'in' ? s.v : s.v.map((n) => Math.round(n / 25.4));
-  ([[num(st.long(i)), L('كم طولًا', 'km long')], [span(v, String), L('عقدة قطرًا', 'inches in diameter')], [span(s.od, (n) => (m ? (n / 1000).toFixed(2).replace(/0$/, '') : String(Math.round(n / 10)))), m ? L('متر عرضًا', 'metres wide') : L('سم عرضًا', 'cm wide')]] as const).forEach(([a, b], k) => { const X = edge + on * k * 318; let f = 92; do { x.font = `500 ${f}px ${K}`; f -= 3; } while (x.measureText(a).width > 296 && f > 40); x.fillStyle = '#f4efe4'; x.fillText(a, X, 352); x.font = `400 30px ${R}`; x.fillStyle = '#a9b8b6'; x.fillText(b, X, 402); });
+  ([[num(Math.round(far(st.long(i)) * 10) / 10), U('كم طولًا', 'km long')], [span(v, String), L('عقدة قطرًا', 'inches in diameter')], [span(s.od, (n) => (m ? (n / 1000).toFixed(2).replace(/0$/, '') : String(Math.round(n / 10)))), m ? L('متر عرضًا', 'metres wide') : L('سم عرضًا', 'cm wide')]] as const).forEach(([a, b], k) => { const X = edge + on * k * 318; let f = 92; do { x.font = `500 ${f}px ${K}`; f -= 3; } while (x.measureText(a).width > 296 && f > 40); x.fillStyle = '#f4efe4'; x.fillText(a, X, 352); x.font = `400 30px ${R}`; x.fillStyle = '#a9b8b6'; x.fillText(b, X, 402); });
   const art = sizeArt(s.od, rgb, false, { ink: '#0a1a1e', steel: ['#24434a', '#7d918f', '#24434a', '#10262b'], line: '#35575e', mut: '#a9b8b6', gyp: '#f4efe4' }), k = (W - 100) / ART.w;
   art.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); art.setAttribute('width', String(ART.w * k)); art.setAttribute('height', String(ART.h * k));
   const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(art)); await im.decode(); x.drawImage(im, 50, 500, ART.w * k, ART.h * k);

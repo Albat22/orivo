@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { L, airy, lang, nm } from '../core/lang';
+import { L, airy, lang, nm, far, U } from '../core/lang';
 import { SUBC } from '../style';
 import type { Card } from './cards';
 import { rgb } from './cards';
@@ -37,9 +37,9 @@ function headline(app: App): [string, string] {
     case 'flares': { const v = n1((c ? c.fl : g.flareWorld)[y]); return [w ? L(`مشاعل ${w}`, `Gas flares of ${w}`) : L('مشاعل الغاز', 'Gas flares'), L(`${v} مليار متر مكعب من الغاز أُحرقت في ${2015 + y}${c ? '' : ' حول العالم'}.`, `${v} billion cubic metres of gas burned in ${2015 + y}${c ? '' : ' around the world'}.`)]; }
     case 'exports': { const e = st.content.exports; return [L('إلى أين يذهب نفط البصرة', 'Where Basra’s oil goes'), L(`${big(e.total.bpd)} برميل في اليوم غادرت العراق في ${e.year}.`, `${big(e.total.bpd)} barrels a day left Iraq in ${e.year}.`)]; }
     case 'prod': return [L('من ينتج النفط والغاز', 'Who produces the oil and gas'), L('كل عمود حقل، وارتفاعه بقدر إنتاجه اليومي.', 'Each column is a field, as tall as its daily output.')];
-    case 'time': return [L(`الشبكة في ${app.year}`, `The network in ${app.year}`), L(`${num(T.km)} كم من الخطوط معروفة السنة.`, `${num(T.km)} km of lines whose year is known.`)];
-    case 'next': return [L('خطوط لم تُفتح بعد', 'Lines still to open'), L(`${num(T.life[1])} كم قيد الإنشاء و${num(T.life[2])} كم مقترحة.`, `${num(T.life[1])} km under construction and ${num(T.life[2])} km proposed.`)];
-    default: return [w ? L(`شبكة ${w}`, `The network of ${w}`) : L('شبكة النفط والغاز', 'The oil and gas network'), L(`${num(T.km)} كم من الخطوط${c ? '' : ` في ${T.countries} دولة`}.`, `${num(T.km)} km of lines${c ? '' : ` in ${T.countries} countries`}.`)];
+    case 'time': return [L(`الشبكة في ${app.year}`, `The network in ${app.year}`), U(`${num(Math.round(far(T.km)))} كم من الخطوط معروفة السنة.`, `${num(Math.round(far(T.km)))} km of lines whose year is known.`)];
+    case 'next': return [L('خطوط لم تُفتح بعد', 'Lines still to open'), L(`${kms(T.life[1])} قيد الإنشاء و${kms(T.life[2])} مقترحة.`, `${kms(T.life[1])} under construction and ${kms(T.life[2])} proposed.`)];
+    default: return [w ? L(`شبكة ${w}`, `The network of ${w}`) : L('شبكة النفط والغاز', 'The oil and gas network'), U(`${num(Math.round(far(T.km)))} كم من الخطوط${c ? '' : ` في ${T.countries} دولة`}.`, `${num(Math.round(far(T.km)))} km of lines${c ? '' : ` in ${T.countries} countries`}.`)];
   }
 }
 function wrap(x: CanvasRenderingContext2D, s: string, w: number) { const o: string[] = []; let l = ''; for (const p of s.split(' ')) { if (x.measureText(l + ' ' + p).width > w && l) { o.push(l); l = p; } else l = l ? l + ' ' + p : p; } if (l) o.push(l); return o; }
