@@ -383,7 +383,7 @@ for o in work['areas']:
     assert mine, o
     at |= {i: len(rows) - 1 for i in mine}
 at |= {i: 0 for i in irq - set(at)}
-for c in work['co']: assert ('make' in c.get('did', {})) == ('mill' in c) and all(k in work['src'] for k in c.get('s', [])), c['id']
+for c in work['co']: assert ('make' in c.get('did', {})) == ('mill' in c) and ('check' in c.get('did', {})) == ('insp' in c) and all(k in work['src'] for k in c.get('s', [])), c['id']
 print('Iraqi lines', len(irq), 'without a known company', [i for i in irq if not at[i]])
 save('work', {**{k: work[k] for k in ('date', 'types', 'co', 'guide', 'guideSrc', 'news', 'src')}, 'rows': rows, 'at': at})
 

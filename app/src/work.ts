@@ -11,7 +11,9 @@ export interface Row { make?: Part[]; build?: Part[]; run?: Part[]; care?: Part[
 /** a maker of pipes: how it makes them, the widest it made for Iraq in inches, and how firmly the source ties it to Iraq */
 export type Tie = 'home' | 'line' | 'iraq' | 'approved' | 'plan';
 export interface Mill { how?: string[]; od?: number; tie: Tie; since?: string; job?: 'coat' | 'trade' }
-export interface Firm extends Company { mill?: Mill; did?: Partial<Record<Tab, string>>; s?: string[] }
+/** an inspector: inspected pipes in Iraq, an Iraqi company, or a world company at work in Iraq; and the ways it inspects */
+export interface Insp { g: 'job' | 'base' | 'world'; how: string[] }
+export interface Firm extends Company { mill?: Mill; insp?: Insp; did?: Partial<Record<Tab, string>>; s?: string[] }
 export interface WorkFile {
   date: string; types: Record<string, { ar: string; en: string; color: string }>; co: Firm[]; src: Srcs;
   guide: Record<'make' | 'care', [id: string, title: string, text: string][]>; guideSrc: Record<'make' | 'care', string[]>;
