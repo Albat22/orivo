@@ -77,7 +77,7 @@ export class UI {
     this.find = find; this.doneFind = done;
     const to: Lang = lang === 'ar' ? 'en' : 'ar', word = h('button.icon.word', { id: 'lang', lang: to, 'aria-label': L('English', 'العربية'), title: L('English', 'العربية'), onclick: () => this.speak(to) }, L('EN', 'ع'));
     const menu = h('button.icon.menu.only-phone', { 'aria-label': L('القائمة', 'Menu'), onclick: () => (a.panel === 'menu' ? a.close() : a.open('menu')) }, icon('menu'));
-    fill($('#top'), h('button.brand', { onclick: () => a.home(), title: L('عودة إلى البداية', 'Back to the start'), 'aria-label': L('أوريفو', 'Orivo') }, svg('svg', { viewBox: L('0 -1024 2073 1240', '0 -752 2603 776'), style: `height:${L('1.24', '.776')}em`, 'aria-hidden': 'true' }, svg('use', { href: `#w-${lang}` }))), nav, find, word, menu);
+    fill($('#top'), h('button.brand', { onclick: () => a.home(), title: L('عودة إلى البداية', 'Back to the start'), 'aria-label': L('أوريفو', 'Orivo') }, svg('svg', { viewBox: '0 -752 2603 776', style: 'height:.776em', 'aria-hidden': 'true' }, svg('use', { href: '#w-en' }))), nav, find, word, menu);
   }
   private search(q: string) {
     const f = fold(q), a = this.app, st = a.store; if (!f) return [];

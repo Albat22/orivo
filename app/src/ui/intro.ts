@@ -1,11 +1,11 @@
 import type { App } from '../app';
 import { HOME } from '../app';
 import { clamp, distKm, lerp } from '../core/geo';
-import { L, lang } from '../core/lang';
+import { L } from '../core/lang';
 import { inOut } from '../globe/camera';
 import { $, h, num, svg } from './dom';
 
-/** The way in. While the data loads the name is laid like a pipeline, as far as the download has come. Then oil runs through it,
+/** The way in. While the data loads the name, in Latin letters in both languages, is laid like a pipeline, as far as the download has come. Then oil runs through it,
  *  leaves by its last letter and lands in Basra; the network lights up from there while the kilometres are counted, a night passes, and the view comes down. */
 const BASRA: [number, number] = [47.8, 30.4];
 const seg = (t: number, a: number, b: number) => clamp((t - a) / (b - a), 0, 1), soft = (k: number) => k * k * (3 - 2 * k);
@@ -18,12 +18,12 @@ export class Intro {
   ready = new Promise<void>((r) => (this.done = r));
 
   constructor() {
-    const l = document.documentElement.lang === 'en' ? 'en' : 'ar', w = (this.word = $<HTMLElement>(`#intro .w[lang=${l}]`) as unknown as SVGSVGElement), plan = [...w.querySelectorAll('path')], wide = w.dataset.w!;
-    const clip = svg('clipPath', { id: 'in-word' }, svg('use', { href: `#w-${l}` })), pipe = svg('g', { class: 'pipe', 'stroke-width': wide }), oil = svg('g', { class: 'oil', 'stroke-width': wide });
+    const w = (this.word = $<HTMLElement>('#intro .w') as unknown as SVGSVGElement), plan = [...w.querySelectorAll('path')], wide = w.dataset.w!;
+    const clip = svg('clipPath', { id: 'in-word' }, svg('use', { href: '#w-en' })), pipe = svg('g', { class: 'pipe', 'stroke-width': wide }), oil = svg('g', { class: 'oil', 'stroke-width': wide });
     const draw = svg('g', { 'clip-path': 'url(#in-word)' }, pipe, oil), glow = svg('radialGradient', { id: 'spark-glow' }, svg('stop', { offset: 0, 'stop-color': '#fff3d6' }), svg('stop', { offset: 0.16, 'stop-color': '#ffb64d', 'stop-opacity': 0.9 }), svg('stop', { offset: 0.45, 'stop-color': '#ff8a1e', 'stop-opacity': 0.28 }), svg('stop', { offset: 1, 'stop-color': '#ff7a10', 'stop-opacity': 0 }));
     for (const p of plan) { const d = p.getAttribute('d')!, a = svg('path', { d }) as SVGPathElement, b = svg('path', { d }) as SVGPathElement, len = p.getTotalLength(); pipe.append(a); oil.append(b); this.pens.push({ plan: p, pipe: a, oil: b, len, at: this.total }); this.total += len; }
-    // the dots stand where the pen passes them: under the tooth of the yeh, over the loop of the feh, over the i
-    const near = l === 'ar' ? [this.pens[4].at + 330, this.pens[4].at + 480, this.pens[4].at + 1010] : [this.pens[2].at + 60];
+    // the dot of the i comes as the pen passes under it
+    const near = [this.pens[2].at + 60];
     w.dataset.dots!.split(' ').forEach((s, i) => { const [cx, cy, r] = s.split(',').map(Number), c = svg('circle', { cx, cy, r: 0, class: 'dot' }); draw.append(c); this.dots.push({ c, r: r + 6, at: near[i] }); });
     this.head = svg('circle', { r: 260, fill: 'url(#spark-glow)', class: 'head' });
     w.append(svg('defs', {}, clip, glow), draw, this.head);
@@ -65,9 +65,9 @@ export class Intro {
   private leave() { document.body.classList.add('named'); this.el.remove(); }
 
   play(app: App, enter: () => void): Promise<void> {
-    const { scene, atlas } = app, cam = scene.cam, small = app.phone() ? 1.35 : 1, P = app.store.pipes, { el } = this, mir = lang === 'en' ? -1 : 1;
+    const { scene, atlas } = app, cam = scene.cam, small = app.phone() ? 1.35 : 1, P = app.store.pipes, { el } = this;
     // Basra stands on the side where the name ends
-    cam.set({ lon: 47 + 27 * mir, lat: 12, range: 17500 * small, tilt: 0, heading: 0 }); scene.setHour(2.4, true); scene.labels.opacity = 0; atlas.revealFrom(...BASRA, 0);
+    cam.set({ lon: 20, lat: 12, range: 17500 * small, tilt: 0, heading: 0 }); scene.setHour(2.4, true); scene.labels.opacity = 0; atlas.revealFrom(...BASRA, 0);
     const road = cam.route({ ...HOME, range: HOME.range * small }), art = svg('svg', { id: 'spark' }), count = h('p', { id: 'count' }, h('b', null, '0'), ` ${L('كم من خطوط النفط والغاز', 'km of oil and gas lines')}`), said = count.firstChild as HTMLElement;
     el.append(art, count, h('small.skip', null, app.phone() ? L('المس الشاشة للتخطي', 'Tap to skip') : L('اضغط أي مكان للتخطي', 'Click anywhere to skip')));
     // kilometres of the lines on show whose middle lies within each 100 km of Basra

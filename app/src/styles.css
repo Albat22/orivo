@@ -218,7 +218,7 @@ html[lang=ar] #intro [lang=en],html[lang=en] #intro [lang=ar]{display:none}
 #intro .w{position:relative;width:auto;overflow:visible;fill:none;stroke:#7fa3a6;stroke-width:6;stroke-dasharray:26 20}
 #intro .pipe,#intro .oil{stroke-dasharray:none;stroke-linejoin:round}#intro .pipe{stroke:var(--gyp)}#intro .oil{stroke:#ff9e26}#intro .dot{fill:var(--gyp);stroke:none}#intro .head{stroke:none;mix-blend-mode:screen}
 #intro.open .w{stroke:#0000}#intro .clean .oil{display:none}
-#intro .sub{position:relative;font-size:clamp(16px,2vw,21px);line-height:1.6;margin-top:18px;color:#d8ded6;opacity:0;transition:opacity .5s}
+#intro .sub{position:relative;font-size:clamp(16px,2vw,21px);line-height:1.6;margin-top:26px;color:#d8ded6;opacity:0;transition:opacity .5s}
 #intro.typed .sub{opacity:1}#intro.open .sub{opacity:0;transition-duration:.35s}
 #intro #note{position:relative;font-size:15px;max-width:420px;padding:0 20px;color:#e6e4da}#intro.failed #note{margin-top:20px}#note button{display:block;margin:18px auto 0;padding:9px 20px;border-radius:9px;background:var(--gyp);color:var(--ink);font-weight:500;pointer-events:auto}#intro.failed .head{display:none}
 #intro.open{pointer-events:none}#intro.open::before{opacity:0}
