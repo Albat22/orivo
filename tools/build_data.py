@@ -387,6 +387,19 @@ for c in work['co']: assert ('make' in c.get('did', {})) == ('mill' in c) and ('
 print('Iraqi lines', len(irq), 'without a known company', [i for i in irq if not at[i]])
 save('work', {**{k: work[k] for k in ('date', 'types', 'co', 'guide', 'guideSrc', 'news', 'src')}, 'rows': rows, 'at': at})
 
+# the tanks and the reservoirs of Iraq: who made or found them, when, and the lines that serve them. A line is given by its number, as in work.json
+ground = json.loads((SRC / 'ground.json').read_text(encoding='utf8'))
+layers = {'og_tanks': [], 'og_pools': []}; CLS = {'crude': 0, 'mixed': 0, 'products': 1, 'lpg': 2, 'oil': 0, 'gas': 1, 'both': 2}
+for kind, key in (('tanks', 'og_tanks'), ('pools', 'og_pools')):
+    for x in ground[kind]:
+        keys = {k for n in ('y', 'n', 'cap', 'op', 'found', 'first', 'res', 'all', 'gas') if n in x for k in x[n][-1]} | {k for n in ('pipes', 'more', 'mk', 'grp', 'facts') for r in x.get(n, []) for k in r[-1]} | {k for r in x.get('rocks', []) for k in r['src']}; assert keys <= set(ground['src']), (x['id'], keys - set(ground['src']))
+        ties = x['pipes']; assert len({t[0] for t in ties if t[0] < len(F)}) == len(ties), x['id']
+        if o := x.pop('osm', None): x['site'] = next(i for i, a in enumerate(FA) if a['o'] == o)
+        if 'site' in x and 'at' in x: assert max(abs(a - b) for a, b in zip(x['at'], FA[x['site']]['c'])) < .5, (x['id'], FA[x['site']]['c'])
+        big_ = min(1, x.get('cap', [0])[0] / 12e6) if kind == 'tanks' else min(1, (x.get('res') or x.get('all') or [0])[0] / 15e9)
+        if 'at' in x: x['sym'] = len(layers[key]); layers[key].append({'c': CLS[x.get('holds') or x['gives']], 'x': round(x['at'][0] * 1e5), 'y': round(x['at'][1] * 1e5), 'p': {'z': round(math.sqrt(big_), 2)}})
+save('sec-ground', {'sc': 1e5, 'layers': {k: {'items': v} for k, v in layers.items()}, 'labels': [], 'pr': [], 'time': '', **ground})
+
 # ---------------------------------------------------------------- elevation (bundled, used until tiles stream in)
 # world: one byte per sample, 0 = sea, else ((v - 1) / 254)^2 * 8850 m;  gulf: row deltas of height / 6 m
 g = np.frombuffer(raw('terrain.bin'), '<i2').reshape(401, 626)

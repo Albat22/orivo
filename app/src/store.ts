@@ -2,6 +2,7 @@ import { coords, loadJson, loadPack, loadRaw, varints, type Pack } from './core/
 import { distKm } from './core/geo';
 import { L, lang, list, nm } from './core/lang';
 import { REGIONS, type Region, type RegionId } from './regions';
+import { Ground, type GroundFile } from './ground';
 import { Work, type WorkFile } from './work';
 
 /** Everything the map knows, in the compact shape the build script wrote. Heavy detail files load on first use. */
@@ -73,6 +74,9 @@ export class Store {
   /** the companies behind the pipelines of Iraq; `crew` is there once they have loaded */
   crew: Work | null = null;
   async work() { const f = await loadJson<WorkFile>('work'); return (this.crew ??= new Work(f, this)); }
+  /** the tanks and reservoirs of Iraq; `held` is there once they have loaded */
+  held: Ground | null = null;
+  async ground() { const f = await loadJson<GroundFile>('sec-ground'); return (this.held ??= new Ground(f)); }
   company(id: string): Company | undefined { return this.crew?.firms.get(id) ?? this.content.comp.list.find((c) => c.id === id); }
   companyType(ty: string) { return this.content.comp.types[ty] ?? this.crew!.f.types[ty]; }
   async loadFull(): Promise<Net> { const r = this.region; if (this.full) return this.full; const p = await loadPack(this.file('net1')); return r === this.region ? (this.full ??= netOf(p)) : this.loadFull(); }

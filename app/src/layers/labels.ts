@@ -5,7 +5,7 @@ import type { Camera } from '../globe/camera';
 
 /** `sel` is what the label stands for. It is data and not a callback: the map also asks what is under a pointer that merely passes by */
 export interface Label { t: string; sub?: string; lon: number; lat: number; style: keyof typeof STYLES; pri: number; min?: number; max: number; sel?: Sel }
-interface Style { font: string; size: number; color: string; dot?: 0 | 1 | 2; subSize?: number }
+interface Style { font: string; size: number; color: string; dot?: 0 | 1 | 2; subSize?: number; /** room for a sign that is already on the map */ gap?: number }
 const K = "'Reem Kufi Variable'", X = "'Readex Pro Variable'";
 export const STYLES = {
   country: { font: `600 {}px ${K}`, size: 23, color: '#ffffff' },
@@ -18,6 +18,7 @@ export const STYLES = {
   nature: { font: `500 {}px ${X}`, size: 13, color: '#e6d9b8', subSize: 11 },
   water: { font: `400 {}px ${X}`, size: 13, color: '#a9d8dc' },
   site: { font: `500 {}px ${X}`, size: 13, color: '#ffe9bd' },
+  sign: { font: `500 {}px ${X}`, size: 13, color: '#ffe9bd', gap: 16 },
   oil: { font: `600 {}px ${X}`, size: 13, color: '#ffcb70' },
   gas: { font: `600 {}px ${X}`, size: 13, color: '#a5d2ff' },
   condensate: { font: `600 {}px ${X}`, size: 13, color: '#e0f293' },
@@ -109,8 +110,8 @@ export class Labels {
   }
   /** offset of the upper left corner of the text, surround included, from its place, in screen pixels */
   private off(l: Label, g: Glyph, side: number): [number, number] {
-    if (!(STYLES[l.style] as Style).dot) return [-g.w / 2, -g.h / 2];
-    const gap = ((STYLES[l.style] as Style).dot === 2 ? 7.5 : 6) * this.dpr, mid = -g.h / 2 + this.dpr * 0.4;
+    const s = STYLES[l.style] as Style; if (!s.dot && !s.gap) return [-g.w / 2, -g.h / 2];
+    const gap = (s.gap ?? (s.dot === 2 ? 7.5 : 6)) * this.dpr, mid = -g.h / 2 + this.dpr * 0.4;
     return side === 0 ? [-gap - g.w + g.pad, mid] : side === 1 ? [gap - g.pad, mid] : [-g.w / 2, side === 2 ? -gap * 0.8 - g.h + g.pad : gap * 0.8 - g.pad];
   }
   private place(cam: Camera) {
@@ -137,7 +138,7 @@ export class Labels {
       if (keep.has(k)) continue;
       const g = this.glyph(c.l), dot = (STYLES[c.l.style] as Style).dot, v = this.live.get(k), in_ = g.pad - 1.5 * d, at = (s: number) => { const [ox, oy] = this.off(c.l, g, s); return [c.x + (ox + in_) / d - 1, c.y + (oy + in_) / d, c.x + (ox + g.w - in_) / d + 1, c.y + (oy + g.h - in_) / d]; };
       const spot = dot ? [c.x - 5, c.y - 5, c.x + 5, c.y + 5] : null; if (spot && !free(spot)) continue;
-      const tries = dot ? [...new Set([v?.side ?? first, first, 1 - first, 2, 3])] : [0], side = tries.find((s) => free(at(s)));
+      const tries = dot || (STYLES[c.l.style] as Style).gap ? [...new Set([v?.side ?? first, first, 1 - first, 2, 3])] : [0], side = tries.find((s) => free(at(s)));
       if (side === undefined) continue;
       boxes.push(at(side)); if (spot) boxes.push(spot);
       keep.add(k);

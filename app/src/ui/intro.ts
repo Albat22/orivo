@@ -12,7 +12,7 @@ interface Pen { plan: SVGPathElement; pipe: SVGPathElement; oil: SVGPathElement;
 
 export class Intro {
   private el = $('#intro'); private word: SVGSVGElement; private pens: Pen[] = []; private dots: { c: SVGElement; r: number; at: number }[] = [];
-  private head: SVGElement; private total = 0; private goal = 0.04; private laid = 0; private last = 0; private done = () => {};
+  private head: SVGElement; private total = 0; private goal = 0.04; private laid = 0; private pace = 0; private last = 0; private done = () => {};
   /** the whole name is laid; that takes at least a moment, however fast the download was */
   ready = new Promise<void>((r) => (this.done = r));
 
@@ -35,7 +35,9 @@ export class Intro {
   private tick = (now: number) => {
     if (this.laid >= 1 || !this.el.isConnected) return;
     const dt = Math.min(0.05, (now - (this.last || now)) / 1000); this.last = now;
-    this.laid = Math.min(this.goal, this.laid + dt * clamp((this.goal - this.laid) * 6, 0.05, 0.78));
+    // the download comes in jumps: the pen picks up speed and slows down, but never lurches
+    this.pace += (clamp((this.goal - this.laid) * 5, 0.05, 0.7) - this.pace) * (1 - Math.exp(-dt * 7));
+    this.laid = Math.min(this.goal, this.laid + dt * this.pace);
     if (this.goal >= 1 && this.laid > 0.998) this.laid = 1;
     this.lay(now); if (this.laid >= 1) return this.done(); requestAnimationFrame(this.tick);
   };
@@ -63,7 +65,7 @@ export class Intro {
   }
   private leave() { document.body.classList.add('named'); this.el.remove(); }
 
-  play(app: App, enter: () => void): Promise<void> {
+  async play(app: App, enter: () => void): Promise<void> {
     const { scene, atlas } = app, cam = scene.cam, small = app.phone() ? 1.35 : 1, P = app.store.pipes, { el } = this;
     // Basra stands on the side where the name ends
     cam.set({ lon: 20, lat: 12, range: 17500 * small, tilt: 0, heading: 0 }); scene.setHour(2.4, true); scene.labels.opacity = 0; atlas.revealFrom(...BASRA, 0);
@@ -74,11 +76,14 @@ export class Intro {
     const wide = app.store.region.id === 'irq' ? 11 : 200, step0 = wide === 11 ? 10 : 100, sum = new Float64Array(202); P.km.forEach((_, i) => { if (!app.look.life[+P.l[i]]) return; const v = app.store.inside(i, null); const b = P.bb[i]; sum[Math.min(200, Math.ceil(distKm(...BASRA, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) / step0))] += v; }); for (let i = 1; i < 202; i++) sum[i] += sum[i - 1];
     const km = (r: number) => { const x = clamp(r / step0, 0, 200), i = Math.floor(x); return lerp(sum[i], sum[i + 1], x - i); };
     let t = 0, last = 0, from: DOMPoint | null = null, go: ((k: number) => void) | null = null, inside = false, over = false;
-    scene.start(); el.classList.add('open'); cam.follow = () => {};
+    cam.follow = () => {}; await this.rehearse(app, road.at);
+    // the sharpness of the moving ground is held a little lower on the way, for the sake of an even motion; the picture at rest is as sharp as ever
+    const sharp = scene.quality; scene.quality = Math.min(sharp, 0.8); let beat = 1 / 60;
+    scene.start(); el.classList.add('open');
     return new Promise((end) => {
       const finish = (cut: boolean) => {
         if (over) return; over = true;
-        scene.onFrame.splice(scene.onFrame.indexOf(step), 1); removeEventListener('keydown', skip); cam.follow = null; cam.onUser = () => {};
+        scene.onFrame.splice(scene.onFrame.indexOf(step), 1); removeEventListener('keydown', skip); cam.follow = null; cam.onUser = () => {}; scene.quality = Math.max(scene.quality, sharp);
         atlas.revealFrom(0, 90, 1e9); scene.labels.opacity = 1; scene.setHour(16.6, !cut); if (!inside) enter();
         document.body.classList.add('named'); el.classList.add('gone'); setTimeout(() => el.remove(), 500);
         if (cut) cam.flyTo(road.goal, { dur: 1.3 }); end();
@@ -86,7 +91,8 @@ export class Intro {
       const skip = () => finish(true);
       const step = (_: number, now: number) => {
         // its own clock: a slow device shows fewer pictures of it, not a longer one
-        t += Math.min(0.25, (now - (last || now - 16)) / 1000); last = now;
+        // a late frame is spread over the next few, so that it does not show as a jump; no time is lost by it
+        beat += (Math.min(0.25, (now - (last || now - 16)) / 1000) - beat) * 0.18; t += beat; last = now;
         this.run(seg(t, 0.05, 0.75)); if (t > 0.9) this.word.classList.add('clean');
         // the name leaves for the top of the page as soon as the oil is out of it
         if (t >= 0.62 && !go) { const e = this.pens[this.pens.length - 1]; from = e.pipe.getPointAtLength(e.len).matrixTransform((this.word as SVGGraphicsElement).getScreenCTM()!); go = this.travel(); }
@@ -101,6 +107,15 @@ export class Intro {
       };
       scene.onFrame.push(step); addEventListener('keydown', skip); cam.onUser = skip;
     });
+  }
+  /** flies the way once behind the closed curtain, so that the graphics card has met every shader, line, name and picture before anyone is looking */
+  private async rehearse(app: App, at: (k: number) => void) {
+    const { scene, atlas } = app, next = () => new Promise<number>((r) => { const late = setTimeout(() => r(performance.now()), 120); requestAnimationFrame((t) => { clearTimeout(late); r(t); }); });
+    atlas.revealFrom(...BASRA, 1e9); scene.labels.opacity = 1;
+    // the menus too are laid out and painted once
+    const b = document.body.classList; b.add('rehearsing'); b.remove('booting');
+    for (const k of [1, 0.85, 0.7, 0.5, 0.25, 0]) { at(k); scene.setHour(k ? 12 : 2.4, true); scene.frame(0.016, await next()); }
+    atlas.revealFrom(...BASRA, 0); scene.labels.opacity = 0; b.add('booting'); scene.frame(0.016, await next()); b.remove('rehearsing');
   }
   /** the drop that carries the light from the name to Basra, and where it lands */
   private comet(art: SVGElement, a: DOMPoint | null, b: [number, number, number], t: number) {

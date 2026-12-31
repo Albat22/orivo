@@ -44,6 +44,8 @@ export const rich = (s: string): Kid[] => s.split(/(<b>.*?<\/b>)/).map((p) => (p
 /** drawn as lines; what follows a bar is filled */
 const P: Record<string, string> = {
   dark: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18|M12 3a9 9 0 0 1 0 18z',
+  pool: 'M2 13c5-8 15-8 20 0M2 19c5-8 15-8 20 0M12 2v9',
+  tank: 'M4 9.500h16V20H4zM4 9.500l8-4.500 8 4.500M4 14.500h16',
   pipe: 'M5 7h7a7 7 0 0 1 7 7v5M5 14h6a1 1 0 0 1 1 1v4M5 5v11M10 19h11',
   net: 'M3 7h5l4 10h9M8 7h13M3 17h5', flares: 'M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.500 2-4.500 0 1.500.5 2.500 1.500 3C10.500 9 11 6 12 3z', exports: 'M4 15c4-9 12-9 16-3M20 12l.5-4M20 12l-4-.5M4 15a1.500 1.500 0 1 0 .1 0', time: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2', prod: 'M4 21h16M6 21v-7h3v7M11 21V4h3v17M16 21v-11h3v11', next: 'M4 12h2M9 12h2M14 12h7M17 8l4 4-4 4',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l5 5', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', home: 'M4 11l8-7 8 7M6 10v10h12V10', tilt: 'M3 17l9 4 9-4-9-4zM12 13V4M9 7l3-3 3 3', layers: 'M3 12l9 5 9-5M3 8l9 5 9-5-9-5zM3 16l9 5 9-5', menu: 'M4 7h16M4 12h16M4 17h16',

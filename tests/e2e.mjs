@@ -96,6 +96,13 @@ const parts = {
     const two = await open('#v=47.70,30.45,70,0.00,0.00&f=0000000000011', { ctx }); assert.deepEqual(await two.js(() => [ORIVO.app.kinds.some(Boolean), ORIVO.app.show.lines]), [false, true], 'a link shows its own choice, and one from before still has its lines');
     await two.p.close(); await p.bringToFront(); await p.click('#eye'); await p.click('#pop button:has-text("الخطوط فقط")'); assert.deepEqual(await js(() => [ORIVO.app.kinds.some(Boolean), ORIVO.app.show.names]), [false, false]);
     await until(() => ![...ORIVO.scene.labels.live.values()].some((v) => v.on)); await p.click('#pop button:has-text("أظهر الكل")'); assert.equal(await js(() => ORIVO.app.kinds.every(Boolean) && ORIVO.app.show.names), true);
+    await until(() => ORIVO.app.secs.has('og_tanks') && ORIVO.app.secs.has('og_pools')); for (const t of ['خزانات النفط', 'الحقول الأرضية']) await p.click(`#pop .kinds button:has-text("${t}")`); assert.equal(await js(() => ORIVO.app.secs.size), 0, 'the tanks and the reservoirs have switches of their own');
+    // only the tanks and their lines: everything else steps aside, the link says so, and a second press brings it all back
+    const lit = () => js(() => { const k = ORIVO.app.look, P = ORIVO.store.pipes; return [k.base?.size ?? 0, [...ORIVO.app.secs].join(), ORIVO.app.kinds.some(Boolean), k.base ? [...k.base].every((i) => ORIVO.store.held.ofLine(i).some((x) => x.t === 'tank')) : null]; });
+    await p.click('#pop button:has-text("الخزانات وأنابيبها فقط")'); await until(() => ORIVO.app.about === 'tank' && /&o=tanks/.test(location.hash)); const got = await lit(); assert.ok(got[0] > 20); assert.deepEqual(got.slice(1), ['og_tanks', false, true]);
+    await p.click('#pop button:has-text("الحقول الأرضية وأنابيبها فقط")'); await until(() => ORIVO.app.about === 'pool' && /&o=pools/.test(location.hash)); assert.equal((await lit())[1], 'og_pools', 'from one straight to the other');
+    await p.click('#pop button:has-text("الحقول الأرضية وأنابيبها فقط")'); assert.deepEqual(await lit(), [0, '', true, null], 'what was there is back');
+    await js(() => { ORIVO.scene.cam.stop?.(); ORIVO.scene.cam.set({ lon: 47.7, lat: 30.45, range: 70, tilt: 0, heading: 0 }); }); await calm(p);
     await p.click('#eye'); await until(() => !document.querySelector('#pop')); assert.equal(await press(), true, 'and it is back'); assert.deepEqual([...bad, ...two.bad], []);
   },
   async size() {
@@ -109,7 +116,7 @@ const parts = {
     const kml = String(await get('Google Earth')); assert.ok(/^<\?xml/.test(kml) && kml.match(/<LineString>/g).length === geo.features[0].geometry.coordinates.length); const png = await get('المقاسات'); assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1080]);
     const [, , c] = await pick('/Haditha.Aqaba/.test(P.e[i] + P.n[i])'); assert.ok(/القطر غير معلن/.test(c) && /تقدير منّا/.test(c), c.slice(0, 300)); assert.ok(await js(() => document.querySelector('figure.size circle[stroke-dasharray]')), 'an estimate is only dashed');
     const [j, d, e] = await pick('P.len[i] && P.c[i].includes(irq) && P.len[i] > 100'); const [said, drawn] = await js((j) => [ORIVO.store.pipes.len[j], ORIVO.store.pipes.km[j]], j); assert.ok(d.startsWith(String(Math.round(said))) || d.startsWith(said.toLocaleString('en')), d); assert.ok(e.includes('المرسوم على الخريطة') && said !== drawn);
-    await p.keyboard.press('Escape'); await p.selectOption('#lens select', 'dia'); await until(() => document.querySelectorAll('#lens .keys span').length === 6 && /b=dia/.test(location.hash)); assert.deepEqual(bad, []);
+    await p.keyboard.press('Escape'); await p.selectOption('#fuel select', 'dia'); await until(() => document.querySelectorAll('#lens .keys span').length === 6 && /b=dia/.test(location.hash)); assert.deepEqual(bad, []);
   },
   async english() {
     const ctx = await browser.newContext({ viewport: { width: 1300, height: 720 }, reducedMotion: 'reduce' }), { p, bad, js, until } = await open(BASRA, { ctx, still: true }); assert.equal(await js(() => document.dir), 'rtl');
@@ -159,8 +166,8 @@ const parts = {
     assert.deepEqual(bad, []);
   },
   async panels() {
-    const { p, bad, until } = await open(BASRA, { viewport: { width: 1400, height: 640 } });
-    for (const t of ['ملف العراق', 'الشركات', 'مقارنة', 'الطبقات', 'المصادر']) { await p.click(`#top nav button:has-text("${t}")`); await until(() => document.querySelector('#sheet:not([hidden]) #body')?.textContent.length > 60); }
+    const { p, bad, until } = await open(BASRA, { viewport: { width: 1600, height: 640 } });
+    for (const t of ['ملف العراق', 'خزانات النفط', 'الحقول الأرضية', 'الشركات', 'مقارنة', 'الطبقات', 'المصادر']) { await p.click(`#top nav button:has-text("${t}")`); await until(() => document.querySelector('#sheet:not([hidden]) #body')?.textContent.length > 60); }
     await p.setViewportSize({ width: 1100, height: 640 }); await p.click('.menu'); await until(() => /الشركات/.test(document.querySelector('#sheet:not([hidden]) #body')?.textContent));
     await p.keyboard.press('Escape'); await until(() => document.querySelector('#sheet').hidden);
     await p.fill('.find input', 'الرميله'); await p.keyboard.press('Enter'); await until(() => /الرميلة/.test(document.querySelector('#sheet:not([hidden]) h2')?.textContent ?? ''));

@@ -4,6 +4,7 @@ import { coords, loadPack } from './core/pack';
 import type { Camera } from './globe/camera';
 import { ICON_IDS, type PointSet } from './layers/points';
 import type { Label } from './layers/labels';
+import { KEYS } from './ground';
 import { LineSet, type Paths } from './layers/lines';
 import type { Drawn, Scene } from './scene';
 import { SECTIONS } from './sections';
@@ -12,7 +13,7 @@ import { SUBC, hex, restyle, type Look } from './style';
 
 export type Sel =
   | { t: 'pipe'; i: number } | { t: 'fac'; i: number } | { t: 'flare'; i: number } | { t: 'prod'; i: number } | { t: 'country'; id: string } | { t: 'sec'; key: string; i: number }
-  | { t: 'company'; id: string } | { t: 'iraq'; id: string } | { t: 'dest'; i: number }
+  | { t: 'company'; id: string } | { t: 'iraq'; id: string } | { t: 'tank'; id: string } | { t: 'pool'; id: string } | { t: 'dest'; i: number }
   /** any point of the ground; `me`: where the person stands */
   | { t: 'spot'; lon: number; lat: number; me?: 1 };
 export const FACC: Record<string, string> = { field: '#f2c987', refinery: '#ff9a6b', terminal: '#9fdcd6', spm: '#9fdcd6', lng: '#8fc6ff', gasplant: '#8fc6ff', oilsite: '#e6c9a0', platform: '#d8d4c8', port: '#d8d4c8', petrochem: '#e8a9c6' };
@@ -257,7 +258,7 @@ export class Atlas {
     const def = SECTIONS[key]; let s = this.secs.get(key);
     this.forget(key);
     if (!s && on) {
-      const data = await this.latest(key, this.st.section(def.file)); if (!data) return;
+      const data = await this.latest(key, def.file === 'ground' ? this.st.ground().then(() => this.st.section(def.file)) : this.st.section(def.file)); if (!data) return;
       const items = data.layers[key].items, k = data.sc;
       s = {};
       if (def.line) {
@@ -269,7 +270,7 @@ export class Atlas {
         this.sc.under.push(s.line);
       } else {
         const d = new Float32Array(items.length * 6), c = new Uint8Array(items.length * 4), icon = { pw_plants: 'power', sea_ports: 'port' }[key] ?? 'power';
-        items.forEach((it, i) => { const q = def.cls[it.c] ?? def.cls[0], mw = it.p?.mw ?? 0; d.set([it.x! / k, it.y! / k, q.size ?? 20 + Math.min(8, mw / 300), ICON_IDS.indexOf(q.icon ?? icon), q.far ?? 1100 + Math.min(2600, mw * 2), 0], i * 6); c.set([...hex(q.c), 255], i * 4); });
+        items.forEach((it, i) => { const q = def.cls[it.c] ?? def.cls[0], mw = it.p?.mw ?? 0, z = it.p?.z; d.set([it.x! / k, it.y! / k, q.size ?? (z !== undefined ? 23 + 9 * z : 20 + Math.min(8, mw / 300)), ICON_IDS.indexOf(q.icon ?? icon), q.far ?? (z !== undefined ? 4200 : 1100 + Math.min(2600, mw * 2)), 0], i * 6); c.set([...hex(q.c), 255], i * 4); });
         s.xy = d.slice(); s.pts = this.add('sym', this.sc.points.symbols(d, c), 1);
       }
       this.secs.set(key, s);
@@ -340,10 +341,11 @@ export class Atlas {
   at(x: number, y: number, touch: boolean, tight = false): Sel | null {
     const px = (touch ? 22 : 13) * (tight ? 0.6 : 1), pick = this.sc.labels.pick(x, y);
     if (pick?.sel && pick.sel.t !== 'country') return pick.sel;
+    for (const [key, s] of this.secs) if (key.startsWith('og_') && s.pts?.goal && s.xy) { const f = this.nearPt(s.xy, 6, x, y, px, (i, r) => s.xy![i * 6 + 4] > r), t = key === KEYS.tank ? 'tank' : 'pool'; if (f && this.st.held) { const x = this.st.held.signed(t, f.i); if (x) return { t, id: x.id }; } }
     if (this.cols?.goal) { const c = this.pickColumn(x, y, px); if (c !== null) return { t: 'prod', i: c }; }
     if (this.fac.some((f) => f.goal)) { const f = this.nearPt(this.facData, 6, x, y, px, (i, r) => this.facData[i * 6 + 4] * (this.grp[i] % 10 < 2 && this.grp[i] !== 1 ? this.reach : 1) > r && this.fac[this.grp[i]].goal > 0); if (f) return { t: 'fac', i: f.i }; }
     if (this.flames?.goal && this.st.flares) { const F = this.st.flares, f = this.nearPt(F.xy as any, 2, x, y - 4, px, (i, r) => { const v = F.v[this.flareYear * F.n + i]; return v > 1 && this.st.holds(F.more.cc[F.c[i]]) && (r < 3500 || v > 40); }); if (f) return { t: 'flare', i: f.i }; }
-    for (const [key, s] of this.secs) if (s.pts?.goal && s.xy) { const f = this.nearPt(s.xy, 6, x, y, px, (i, r) => s.xy![i * 6 + 4] > r); if (f) return { t: 'sec', key, i: f.i }; }
+    for (const [key, s] of this.secs) if (s.pts?.goal && s.xy && !key.startsWith('og_')) { const f = this.nearPt(s.xy, 6, x, y, px, (i, r) => s.xy![i * 6 + 4] > r); if (f) return { t: 'sec', key, i: f.i }; }
     const L = this.fine?.visible ? this.fine : this.coarse, a = L.pick(this.sc.cam, x, y, (touch ? 18 : 8) * (tight ? 0.6 : 1));
     if (a) return { t: 'pipe', i: a.f };
     for (const [key, s] of this.secs) if (s.line?.visible) { const f = s.line.pick(this.sc.cam, x, y, touch ? 16 : 7); if (f) return { t: 'sec', key, i: f.f }; }

@@ -43,11 +43,13 @@ async function boot() {
   if (quiet) { if (!linked) cam.set(app.homeView); scene.start(); intro.short(enter, cam.reduced); }
   else await intro.play(app, enter);
   cam.onUser = () => { if (app.tour) app.stopTour(); };
+  // the menus finish coming in before the rest is fetched and unpacked
+  if (!quiet) await new Promise((r) => setTimeout(r, 900));
   scene.terrain.image('day-gulf');
   const step = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 600 }) : setTimeout(r, 60)));
   // the worker takes charge after the first files are in: it is told their names, so that one visit is enough to come back without a connection
   const sw = isSecureContext ? navigator.serviceWorker : undefined, hand = () => sw?.controller?.postMessage(performance.getEntriesByType('resource').map((e) => e.name));
-  const t1 = performance.now(); atlas.rest(step).then(() => atlas.loadRings()).then(() => store.work()).then(() => ((window as any).ORIVO.ready = performance.now() - t1)).then(hand).catch((e) => { console.error(e); ui.toast(L('لم تكتمل بعض الطبقات. أعد تحميل الصفحة عند عودة الاتصال.', 'Some layers are missing. Reload the page when you are connected again.')); });
+  const t1 = performance.now(); atlas.rest(step).then(() => atlas.loadRings()).then(() => Promise.all([store.work(), store.ground()])).then(() => ((window as any).ORIVO.ready = performance.now() - t1)).then(hand).catch((e) => { console.error(e); ui.toast(L('لم تكتمل بعض الطبقات. أعد تحميل الصفحة عند عودة الاتصال.', 'Some layers are missing. Reload the page when you are connected again.')); });
   if (sw && import.meta.env.PROD) { sw.addEventListener('controllerchange', hand); sw.register('sw.js').catch(() => {}); }
 }
 boot().catch((e) => { console.error(e); intro.fail(navigator.onLine ? L('تعذّر تحميل الخريطة.', 'The map could not be loaded.') : L('لا يوجد اتصال. افتح الخريطة مرة واحدة وأنت متصل، وستعمل بعدها دون إنترنت.', 'No connection. Open the map once while you are online; after that it works without the internet.')); });

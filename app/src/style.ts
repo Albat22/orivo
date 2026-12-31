@@ -22,6 +22,7 @@ export type ColorBy = 'sub' | 'dia' | 'life' | 'qual' | 'year' | 'each';
 export interface Look {
   /** the pipelines as a whole; one that is asked for by name shows all the same */ lines: boolean;
   subs: boolean[]; life: boolean[]; colorBy: ColorBy; country: string | null; only: Set<number> | null;
+  /** the lines the whole map is about for now, null: all of them. Unlike `only` it outlives the card that is open */ base: Set<number> | null;
   /** 0..1, how strongly pipelines show under the current lens */ dim: number;
   year: number | null; future: boolean; hot: number;
   /** on the black map nothing has to give way to the ground: planned and idle lines may be as plain as the rest */ dark: boolean;
@@ -40,6 +41,7 @@ export function colorOf(s: Store, i: number, by: ColorBy): RGB {
 export function visible(s: Store, i: number, k: Look): boolean {
   if (s.pipes.l[i] === '9') return false;   // not in this region
   if (k.only) return k.only.has(i);   // lines asked for by name show whatever else is switched off
+  if (k.base && !k.base.has(i)) return false;
   const p = s.pipes, l = +p.l[i];
   if (!k.subs[+p.s[i]] || !k.life[l]) return false;
   if (k.future && l !== 1 && l !== 2) return false;
@@ -51,7 +53,7 @@ export function restyle(s: Store, sets: LineSet[], k: Look) {
   const p = s.pipes, ci = k.country ? p.cc.indexOf(k.country) : -1;
   for (let i = 0; i < p.km.length; i++) {
     if (p.l[i] === '9') continue;
-    const l = +p.l[i], on = visible(s, i, k) && (k.lines || !!k.only || i === k.hot), ghost = k.lines && (k.future && k.subs[+p.s[i]] && l === 0) || (k.only && k.lines && k.subs[+p.s[i]] && k.life[l]);
+    const l = +p.l[i], on = visible(s, i, k) && (k.lines || !!k.only || i === k.hot), ghost = (!k.base || k.base.has(i)) && (k.lines && (k.future && k.subs[+p.s[i]] && l === 0) || (k.only && k.lines && k.subs[+p.s[i]] && k.life[l]));
     let a = on ? (k.dark ? [1, 1, 0.92, 0.78, 0.62] : [1, 0.95, 0.8, 0.6, 0.42])[l] * (p.q[i] === '2' ? 0.8 : 1) : ghost ? 0.13 : 0, w = 0.45 + (p.w[i] / 100) * 1.05;
     if (k.colorBy === 'dia') { const d = inchOf(p, i); w = d ? 0.5 + Math.min(d, 60) * 0.034 : 0.55; if (!d) a *= 0.45; }
     if (on && ci >= 0 && !p.c[i].includes(ci)) a *= 0.16;

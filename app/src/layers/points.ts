@@ -22,17 +22,21 @@ export const ICONS: Record<string, string> = {
   petrochem: 'M9 3h6M10 3v6L4.500 19a1.500 1.500 0 0 0 1.300 2h12.400a1.500 1.500 0 0 0 1.300-2L14 9V3M7 15h10',
   power: 'M13 2 5 14h6l-1 8 8-12h-6z', solar: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
   dam: 'M4 5h5l5 15H4zM14 14c2 0 2 2 4 2M13 10c2 0 3 2 6 2', air: 'M12 2v20M3 13l9-5 9 5M8 21l4-3 4 3', sub: 'M5 5h14v14H5zM9 12h6M12 9v6',
+  tank: 'M3 9h18v11H3zM3 9l9-5 9 5M3 14.500h18', pool: 'M2 13c5-8 15-8 20 0M2 19c5-8 15-8 20 0M8 15.200h8M12 2v9',
 };
 export const ICON_IDS = Object.keys(ICONS);
+/** signs in a row of the atlas */ const GRID = 5;
 export function iconAtlas(gl: GL) {
   const c = document.createElement('canvas'), S = 128;
-  c.width = c.height = S * 4;
+  c.width = c.height = S * GRID;
   const x = c.getContext('2d')!;
   x.strokeStyle = '#fff'; x.lineCap = x.lineJoin = 'round';
-  ICON_IDS.forEach((k, i) => { x.setTransform(S / 28, 0, 0, S / 28, (i % 4) * S + S / 14, Math.floor(i / 4) * S + S / 14); x.lineWidth = 2.3; x.stroke(new Path2D(ICONS[k])); });
+  ICON_IDS.forEach((k, i) => { x.setTransform(S / 28, 0, 0, S / 28, (i % GRID) * S + S / 14, Math.floor(i / GRID) * S + S / 14); x.lineWidth = 2.3; x.stroke(new Path2D(ICONS[k])); });
   return texture(gl, { src: c, mips: true });
 }
 
+/** a reservoir is no sign in a ring but a cut through the ground: rock folded into a dome, and what is caught under it. Gas lies over oil, oil over water */
+const POOL = ICON_IDS.indexOf('pool');
 const SYM_VS = `
 layout(location=0) in vec2 aQ; layout(location=1) in vec2 aLL; layout(location=2) in vec4 aA; layout(location=3) in vec4 aC;
 ${COMMON}${HEIGHT}${PLACE}
@@ -43,17 +47,30 @@ void main(){
   vec3 u = upOf(aLL), g = u * R - uEye; float d = length(g), far = aA.z * uFar; if (d > far || dot(u, -g) < .03 * d) return;
   float lit = 0.; if (uFrom.w < 1e8) { float a = acos(clamp(dot(u, uFrom.xyz), -1., 1.)) * R; if (a > uFrom.w) return; lit = smoothstep(uFrom.w - uFront * 2., uFrom.w, a); }
   vec3 rel = g + u * liftKm(aLL, d, uPx); vec4 c = uVP * vec4(rel * .98, 1.);
-  float z = clamp(1. - log2(max(d, 1.) / 25.) / 7., 0., 1.), s = mix(aA.x * .34, aA.x, z * z) * (1. + aA.w * .5), fade = smoothstep(far, far * .75, d);
+  float z = clamp(1. - log2(max(d, 1.) / 25.) / 7., 0., 1.), s = mix(aA.x * (aA.y == ${POOL}. ? .62 : .34), aA.x * (aA.y == ${POOL}. ? 1.35 : 1.), z * z) * (1. + aA.w * .5), fade = smoothstep(far, far * .75, d);
   if (uFar > 1.) s = max(s * mix(1., .6, smoothstep(1800., 9000., d)), 2.6); s *= 1. + lit * .9;
   c.xy += aQ * s * .5 / uView * c.w; gl_Position = c; vQ = aQ; vC = vec4(mix(aC.rgb, vec3(1.), lit * .55), aC.a * uAlpha * fade); vI = aA.y; vS = s;
 }`;
 const SYM_FS = `
 ${COMMON}
 in vec2 vQ; in vec4 vC; flat in float vI, vS; out vec4 o; uniform sampler2D uIcons; uniform float uPR;
+vec4 pool(){
+  float e = 2. / (vS * uPR), x = vQ.x / .96, arch = .8 - .85 * x * x, y = vQ.y;
+  float in_ = smoothstep(0., e * 1.3, arch - y) * smoothstep(0., e * 1.3, y + .78) * smoothstep(0., e * 1.3, 1. - abs(x)); if (in_ < .01) discard;
+  float d = arch - y;                                    // how far under the top of the dome
+  bool both = min(vC.r, min(vC.g, vC.b)) > .8; vec3 oil = both ? vec3(1., .62, .15) : vC.rgb, gas = both ? vec3(.33, .66, 1.) : vC.rgb;
+  vec3 c = mix(vec3(.93, .8, .58), vec3(.72, .54, .35), smoothstep(-e, e, d - .24));
+  c = mix(c, vec3(.13, .1, .09), smoothstep(-e, e, d - .3) * step(d, .6));                                        // the tight rock that holds it
+  vec3 held = mix(vec3(.16, .36, .5), oil, smoothstep(-e, e, y + .3)); held = mix(held, gas, smoothstep(-e, e, y - .1));
+  c = mix(c, held, smoothstep(-e, e, d - .46)); c = mix(c, vec3(.62, .47, .33), smoothstep(-e, e, d - 1.16));
+  float edge = 1. - smoothstep(0., e * 2.4, min(d, min(y + .78, 1. - abs(x))));
+  return vec4(mix(c, vec3(.04, .06, .07), edge * .85), 1.) * in_ * vC.a;
+}
 void main(){
+  if (vI == ${POOL}.) { o = pool(); return; }
   float r = length(vQ), e = 2. / (vS * uPR); if (r > 1.) discard;
   float disc = smoothstep(1., 1. - e * 1.5, r), rim = smoothstep(.86 - e, .86, r);
-  float k = smoothstep(11., 15., vS); vec2 uv = (vec2(mod(vI, 4.), floor(vI / 4.)) + .5 + vec2(vQ.x, -vQ.y) * .62) / 4.;
+  float k = smoothstep(11., 15., vS); vec2 uv = (vec2(mod(vI, ${GRID}.), floor(vI / ${GRID}.)) + .5 + vec2(vQ.x, -vQ.y) * .62) / ${GRID}.;
   float ic = texture(uIcons, uv).a * k * step(r, .8);
   vec3 dark = mix(vec3(.03, .07, .085), vec3(.03, .033, .035), uDark), c = mix(mix(vC.rgb, dark, k * (1. - rim)), vC.rgb, max(ic, rim));
   o = vec4(c, 1.) * disc * vC.a;

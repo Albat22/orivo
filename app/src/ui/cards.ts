@@ -1,3 +1,4 @@
+import { groundCard, heldBy } from './ground';
 import { regionOf } from '../regions';
 import type { App } from '../app';
 import { FACC, spot, walk, type Sel } from '../atlas';
@@ -70,6 +71,7 @@ export async function cardFor(app: App, s: Sel): Promise<Card> {
         h('div.lead', null, h('div', null, h('b', null, fig(big(d.bpd))), L('برميل/يوم', 'barrels/day')), h('div', null, h('b', null, pct(n1((d.bpd / e.total.bpd) * 100))), L('من صادرات البلد', 'of the country’s exports'))),
         h('dl', null, row(L('الميناء الرمزي', 'Port shown'), tr(d.hub)), row(L('طبيعة الرقم', 'About the figure'), tr(d.how))), h('p.fine', null, L('القوس يصل بين ميناءين رمزيين، وليس مسار ناقلة حقيقيًا.', 'The arc joins two symbolic ports; it is not the route of a real tanker.')), srcs(link(tr(d.src), d.url))] };
     }
+    case 'tank': case 'pool': return groundCard(app, await st.ground(), s.t, s.id);
     case 'sec': return section(app, s.key, s.i);
   }
 }
@@ -80,7 +82,7 @@ export function yearBars(v: number[], on: number, pick?: (i: number) => void, fi
 }
 
 async function pipe(app: App, i: number): Promise<Card> {
-  const st = app.store, P = st.pipes, [m, , W] = await Promise.all([st.more(), st.loadFac(), st.work().catch(() => null)]), gi = P.g[i]?.[0], g = gi !== undefined ? m.gem[gi] : undefined, t = m.t[i] ?? {}, cs = st.countries(i), S = st.content.own;
+  const st = app.store, P = st.pipes, [m, , W, H] = await Promise.all([st.more(), st.loadFac(), st.work().catch(() => null), st.ground().catch(() => null)]), gi = P.g[i]?.[0], g = gi !== undefined ? m.gem[gi] : undefined, t = m.t[i] ?? {}, cs = st.countries(i), S = st.content.own;
   const life = +P.l[i], c = rgb(SUBC[+P.s[i]]), size = sizeOf(P, i), near = size ? null : guess(g, P.s[i] === '1');
   // who runs it: a sourced rule, then the tag, then a cautious inference from the connected lines
   const rule = g && S.rules.find((r: any) => r.pids.includes(g.pid)), part = rule?.TUR ? (cs.length === 1 && cs[0] === 'TUR' ? rule.TUR : rule.other) : rule;
@@ -97,7 +99,7 @@ async function pipe(app: App, i: number): Promise<Card> {
       h('div.lead', { id: 'size' }, stats(st.long(i), size), cap ? h('div', null, h('b', null, cap[0]), cap[1]) : null, y ? h('div', null, h('b', null, y), life === 0 ? L('سنة التشغيل', 'in service since') : L('السنة المعلنة', 'announced year')) : null),
       sizeCard(st.long(i), size, near, c, P.s[i] === '1', life === 0 && P.s[i] === '0' && g?.boed ? g.boed : 0),
       w.km > 3 && h('div.profile', { id: 'profile' }),
-      crew, crew && h('h3', null, L('بيانات الخط', 'About the line')),
+      heldBy(app, H, H?.ofLine(i) ?? []), crew, crew && h('h3', null, L('بيانات الخط', 'About the line')),
       h('dl', null,
         row(L('البلد', 'Country'), cs.map((a, k) => h('div', null, st.land(a), cs.length > 1 && P.ck[i] ? ` ${kms(P.ck[i][k])}` : ''))),
         row(L('من', 'From'), own1(g?.from)), row(L('إلى', 'To'), own1(g?.to)), ...ends,
@@ -169,13 +171,14 @@ async function here(app: App, s: Extract<Sel, { t: 'spot' }>): Promise<Card> {
 }
 
 async function facility(app: App, i: number): Promise<Card> {
-  const st = app.store, F = (await st.loadFac())!, m = await st.facMore(), t = m.t[i] ?? {}, k = +F.k[i], g = m.g[i] ?? [], u = g.flatMap((x: any) => x.units ?? []);
+  const st = app.store, F = (await st.loadFac())!, m = await st.facMore(), H = await st.ground().catch(() => null), t = m.t[i] ?? {}, k = +F.k[i], g = m.g[i] ?? [], u = g.flatMap((x: any) => x.units ?? []);
   app.atlas.showShape(m.r[i] ?? null);
   return {
     kind: [kindOf(k), gst(g[0]?.st) && ` · ${gst(g[0].st)}`], color: FACC[FKIND[k]], title: st.site(i) || kindOf(k), en: st.siteAlt(i),
     body: [
       h('div.lead', null, F.p[i] ? h('div', null, h('b', null, fig(big((F.p[i] * 1e6) / 365))), L('برميل/يوم (آخر سنة معلنة)', 'barrels/day (last published year)')) : null, F.a[i] > 1 ? h('div', null, h('b', null, num(F.a[i])), L('كم² المساحة المرسومة', 'km² as drawn')) : null),
       h('dl', null, row(L('المشغّل', 'Operator'), t.operator && h('bdi', null, String(t.operator).replace(/;/g, L('، ', ', ')))), row(L('المالك', 'Owner'), own1(t.owner)), row(L('السعة', 'Capacity'), g[0]?.cap && ltr(g[0].cap)), row(L('بدأ', 'Started'), t.start_date), row(L('الوصف', 'Description'), own1(t.description)), row(L('الموقع الإلكتروني', 'Website'), t.website && !/gem\.wiki/.test(t.website) && link(new URL(t.website, 'https://x').hostname, t.website)), row(L('الإحداثيات', 'Coordinates'), place(F.xy[i * 2], F.xy[i * 2 + 1]))),
+      heldBy(app, H, H?.ofSite(i) ?? []),
       u.length > 0 && [h('h3', null, u.length > 1 ? L('وحدات الحقل', 'Units of the field') : L('تفاصيل الحقل', 'About the field')), u.slice(0, 12).map((x: any) => h('dl', { style: { 'margin-bottom': '14px' } }, u.length > 1 && row(L('الوحدة', 'Unit'), link(x.n, x.url)), row(L('الحالة', 'Status'), gst(x.st)), row(L('المشغّل', 'Operator'), own1(x.op)), row(L('الملكية', 'Ownership'), own(x.own)), row(L('النفط', 'Oil'), x.po && +x.po > 0 && [n1(+x.po), L(` مليون برميل/سنة (${x.poy})`, ` million barrels/year (${x.poy})`), small(`≈ ${big((+x.po * 1e6) / 365)} ${L('برميل/يوم', 'barrels/day')}`)]), row(L('الغاز', 'Gas'), x.pg && +x.pg > 0 && [n1(+x.pg), L(` مليون م³/سنة (${x.pgy})`, ` million m³/year (${x.pgy})`)]), row(L('الاكتشاف', 'Discovered'), x.disc), row(L('بدء الإنتاج', 'First output'), x.prod)))],
       srcs(u[0]?.url && link('Global Energy Monitor', u[0].url), !u.length && g[0]?.wiki && link('Global Energy Monitor', g[0].wiki), osm(m.o[i])),
     ],

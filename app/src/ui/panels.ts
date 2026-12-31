@@ -6,7 +6,9 @@ import { GROUPS, SECTIONS } from '../sections';
 import type { Card } from './cards';
 import { commas, compRow, refs, rgb } from './cards';
 import { SUBC } from '../style';
+import { groundPanel } from './ground';
 import { workPanel } from './work';
+import { groundOf } from '../ground';
 import { tabOf } from '../work';
 import { fig, big, fold, h, icon, kms, link, ltr, n1, num, pct, rich, type Kid } from './dom';
 
@@ -19,6 +21,7 @@ export async function panelFor(app: App, p: string): Promise<Card> {
   if (k === 'about') return about(app);
   if (k === 'saved') return saved(app);
   if (k === 'work') return workPanel(app, await st.work(), tabOf(p)!);
+  if (k === 'ground') return groundPanel(app, await st.ground(), groundOf(p)!);
   if (k === 'companies') {
     const T = st.content.comp.types, box = h('div'), q = h('input', { type: 'search', class: 'field', placeholder: L('اسم الشركة', 'Company name'), 'aria-label': L('ابحث في الشركات', 'Search the companies') });
     const draw = () => { const s = fold(q.value); box.replaceChildren(...Object.keys(T).map((t) => { const l = st.content.comp.list.filter((c) => c.ty === t && (!s || fold(`${c.ar} ${c.en} ${c.ab ?? ''}`).includes(s))); return l.length ? h('section', null, h('h3', null, nm(T[t])), h('div.list', null, l.map((c) => compRow(app, c)))) : ''; }).filter(Boolean) as Node[]); if (!box.childNodes.length) box.append(h('p', { style: { 'margin-top': '16px' } }, L('لا توجد شركة بهذا الاسم.', 'No company by that name.'))); };
@@ -29,7 +32,7 @@ export async function panelFor(app: App, p: string): Promise<Card> {
   const I = st.content.iraq, c = st.country.get('IRQ')!, G: [string, string[]][] = [[L('خطوط التصدير والنقل', 'Export and trunk lines'), ['pipe', 'route', 'project']], [L('الحقول', 'Fields'), ['field']], [L('الغاز', 'Gas'), ['gas']], [L('المصافي', 'Refineries'), ['refinery']]];
   return {
     kind: L('ملف', 'File'), color: rgb(SUBC[0]), title: L('العراق: النفط والغاز', 'Iraq: oil and gas'), en: L('Iraq', 'العراق'),
-    acts: [h('button.main', { onclick: () => app.open('work') }, icon('pipe', 18), L('شركات الأنابيب', 'Pipeline companies')), h('button', { onclick: () => { app.setCountry('IRQ'); app.open('lines'); } }, icon('rows', 18), L('كل الخطوط', 'All lines'))],
+    acts: [h('button.main', { onclick: () => app.open('work') }, icon('pipe', 18), L('شركات الأنابيب', 'Pipeline companies')), h('button', { onclick: () => app.open('ground:tank') }, icon('tank', 18), L('خزانات النفط', 'Oil tanks')), h('button', { onclick: () => app.open('ground:pool') }, icon('pool', 18), L('الحقول الأرضية', 'Reservoirs')), h('button', { onclick: () => { app.setCountry('IRQ'); app.open('lines'); } }, icon('rows', 18), L('كل الخطوط', 'All lines'))],
     body: [
       h('div.lead', null, h('div', null, h('b', null, num(Math.round(far(c.km.oil)))), U('كم خطوط نفط عاملة', 'km of oil lines in use')), h('div', null, h('b', null, num(Math.round(far(c.km.gas)))), U('كم خطوط غاز عاملة', 'km of gas lines in use')), h('div', null, h('b', null, n1(c.fl[10])), L('مليار م³ غاز محروق 2025', 'billion m³ of gas flared in 2025'))),
       h('dl', null, I.facts.map((f) => [h('dt', null, tr(f.k)), h('dd', null, rich(tr(f.v)), h('small', null, commas(refs(f.s, I.src))))])),
